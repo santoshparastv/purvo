@@ -1,11 +1,12 @@
-import {createApp} from '../src/server.js';
+import {serveStatic} from '../src/static-assets.js';
 
 let application;
 export default async function handler(req,res){
   try{
+    if(await serveStatic(req,res))return;
     if(!process.env.DATABASE_URL||!/^postgres(?:ql)?:\/\//.test(process.env.DATABASE_URL))throw Error('Database is not configured.');
     if(!process.env.BOT_TOKEN||!process.env.APP_ORIGIN?.startsWith('https://'))throw Error('Telegram configuration is incomplete.');
-    application??=createApp({
+    application??=import('../src/server.js').then(({createApp})=>createApp({
       database:process.env.DATABASE_URL,
       botToken:process.env.BOT_TOKEN,
       botUsername:process.env.BOT_USERNAME||'pruvo_app_bot',
@@ -18,7 +19,7 @@ export default async function handler(req,res){
       googleClientId:process.env.GOOGLE_CLIENT_ID||'',
       googleClientSecret:process.env.GOOGLE_CLIENT_SECRET||'',
       tonNetwork:'mainnet',tonRpcUrl:process.env.TON_RPC_URL||'',tonApiKey:process.env.TON_API_KEY||''
-    }).catch(error=>{application=undefined;throw error;});
+    })).catch(error=>{application=undefined;throw error;});
     const app=await application;
     await app.handler(req,res);
   }catch{

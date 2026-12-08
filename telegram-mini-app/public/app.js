@@ -222,8 +222,8 @@ function connection(text) {
 async function boot() {
   if (booting) return; booting = true;
   try {
-    config = await api('/config'); if(config.telegramEnabled)await loadTelegram(); if(signedOutFlag){showSignedOut();return;} let current;
-    try { current = await api('/me'); } catch (e) { if (e.status !== 401) throw e; }
+    const [loadedConfig, loadedSession] = await Promise.all([api('/config'), signedOutFlag ? Promise.resolve(null) : api('/me').catch(e=>{if(e.status===401)return null;throw e;})]);
+    config = loadedConfig; if(config.telegramEnabled)await loadTelegram(); if(signedOutFlag){showSignedOut();return;} let current=loadedSession;
     if (!current) {
       if (signedOutFlag || profile) { showSignedOut(); return; }
       if (config.sandbox) current = await api('/auth/sandbox', {});
@@ -609,10 +609,12 @@ function renderChallenge(c){
  const form=$('#challenge-partner-form');if(form)form.onsubmit=async e=>{e.preventDefault();const button=form.querySelector('button');button.disabled=true;try{renderChallenge(await api('/challenge/partner',{code:new FormData(form).get('code')}));toast('Submitted for Partner verification.');}catch(e){toast(e.message);button.disabled=false;}};
 }
 
-let interestRequest=0;
+let interestRequest=0, interestInFlightEpoch=null;
 async function refreshChallengeInterest(){
+ if(interestInFlightEpoch===sessionEpoch)return;
+ interestInFlightEpoch=sessionEpoch;
  const request=++interestRequest,epoch=sessionEpoch;
- try{const state=await api('/challenge/interest');if(request!==interestRequest||epoch!==sessionEpoch||signedOutFlag)return;updateInterestHome(state);if(currentPage==='challenge'&&state.phase==='upcoming'&&$('#challenge-interest-panel'))renderChallengeInterest(state);else if(currentPage==='challenge'&&document.querySelector('.challenge-interest'))loadChallenge();}catch{}
+ try{const state=await api('/challenge/interest');if(request!==interestRequest||epoch!==sessionEpoch||signedOutFlag)return;updateInterestHome(state);if(currentPage==='challenge'&&state.phase==='upcoming'&&$('#challenge-interest-panel'))renderChallengeInterest(state);else if(currentPage==='challenge'&&document.querySelector('.challenge-interest'))loadChallenge();}catch{}finally{if(interestInFlightEpoch===epoch)interestInFlightEpoch=null;}
 }
 function updateInterestHome(state){
  const card=$('.challenge-home'),badge=$('#challenge-interest-saved');
