@@ -1,0 +1,32 @@
+{
+  "name": "pruvo",
+  "version": "0.15.1",
+  "private": true,
+  "type": "module",
+  "description": "PRUVO Telegram Mini App",
+  "engines": {
+    "node": "22.x"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/server.js",
+    "dev": "node --watch --env-file-if-exists=.env src/server.js",
+    "test": "node --test test/*.test.js",
+    "check": "node --check src/partner-google.js && node --check src/partners.js && node --check src/reward-policy.js && node --check src/growth.js && node --check src/server.js && node --check src/store.js && node --check src/auth.js && node --check src/content.js && node --check public/app.js && node --check src/accounts.js && node --check src/wallet.js && node --check public/wallet.js && node --check src/community.js && node --check public/bounty.js && node --check scripts/bounty.js && node --check src/spins.js && node --check public/spin-ad.js && node --check src/database.js && node --check api/index.js && node --check src/telegram.js && node --check src/notifications.js && node --check public/privacy.js && node --check src/bot-brand.js && node --check scripts/configure-telegram.js && node --check src/referrals.js && node --check src/referral-rewards.js && node --check public/username.js && node --check src/rewarded-ads.js && node --check public/rewarded-ad.js && node --check src/market.js && node --check public/market-ui.js && node --check public/portal.js",
+    "backup": "node --env-file-if-exists=.env scripts/backup.js",
+    "bounty": "node --env-file-if-exists=.env scripts/bounty.js",
+    "build:vercel": "node scripts/build-vercel.js",
+    "prestart": "node scripts/prepare-admin.js",
+    "predev": "node scripts/prepare-admin.js",
+    "pretest": "node scripts/prepare-admin.js",
+    "precheck": "node scripts/prepare-admin.js"
+  },
+  "dependencies": {
+    "@ton/core": "0.63.1",
+    "@tonconnect/ui": "5.0.3",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.5.16",
+    "jsdom": "31.0.1"
+  }
+}

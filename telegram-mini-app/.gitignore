@@ -1,0 +1,21 @@
+.env
+.env.*
+!.env.example
+data/
+backups/
+node_modules/
+coverage/
+.DS_Store
+.vercel
+
+.vercel/
+vercel-public/
+.env*
+
+# Generated Admin Site assets; canonical source is ../admin-site/public
+public/portal.html
+public/portal.js
+public/portal.css
+*.env
+exports/
+folder-move-manifest.json

@@ -1,0 +1,2 @@
+CREATE TABLE IF NOT EXISTS partner_accounts(brand_id TEXT PRIMARY KEY REFERENCES market_brands(id),email TEXT NOT NULL UNIQUE,password_hash TEXT NOT NULL,recovery_hash TEXT NOT NULL,contact_name TEXT NOT NULL,created_at BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS partner_projects(brand_id TEXT PRIMARY KEY REFERENCES market_brands(id),website TEXT NOT NULL,category TEXT NOT NULL,description TEXT NOT NULL,goal TEXT NOT NULL,updated_at BIGINT NOT NULL);

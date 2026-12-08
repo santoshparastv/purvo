@@ -1,0 +1,54 @@
+import {socialTasks,socialAction} from '../src/social-tasks.js';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {Store} from '../src/store.js';
+import {Challenge,CHALLENGE} from '../src/challenge.js';
+import {complete} from './helpers.js';
+import {PGlite} from '@electric-sql/pglite';
+async function setup(t,pg=false){let now=CHALLENGE.start+3600000;const pool=pg?await embeddedPool():null;const store=await Store.open(pg?'postgresql://fixture':':memory:',()=>now,pool?{pool}:{});t.after(async()=>{await store.close();if(pool)await pool.destroy();});const c=new Challenge(store);await c.initialize();let n=0;const user=async(ref=null)=>{const a=await store.telegram({id:String(4000+(++n)),firstName:'Member',replayKey:'challenge-'+n,startParam:''});const uid=await store.authenticate(a.token);await complete(store,uid);if(ref)await store.db.prepare('UPDATE users SET referrer_id=? WHERE id=?').run(ref,uid);return uid;};return {store,c,user,time:v=>now=v};}
+const actor={role:'admin'},partner={title:'Community Partner',url:'https://example.org/signup'};
+for(const pg of [false,true])test(`challenge dates, authentication and idempotent reservation (${pg?'PostgreSQL':'SQLite'})`,async t=>{const {c,user,time,store}=await setup(t,pg),uid=await user();time(CHALLENGE.start-1);await assert.rejects(c.join(uid),{status:409});time(CHALLENGE.start);await assert.rejects(c.join(uid),{status:409});await assert.rejects(c.configure({role:'brand'},partner),{status:403});await c.configure(actor,partner);assert.equal((await c.interestStatus(uid)).joined,false);await Promise.all([c.join(uid),c.join(uid)]);assert.equal((await c.interestStatus(uid)).joined,true);assert.equal((await c.status(uid)).remaining,9999);assert.equal((await store.db.prepare('SELECT COUNT(*) AS n FROM challenge_entries').get()).n,1);const second=await user();time(CHALLENGE.end);await assert.rejects(c.join(second),{status:409});assert.equal((await c.status(uid)).joined,true);});
+test('three qualified friends require real daily/spin records and verified signup; submission alone cannot qualify',async t=>{const {c,user,store}=await setup(t),uid=await user();await c.configure(actor,partner);await c.join(uid); // Write immutable fixture events with explicit campaign times.
+ async function records(id,days,spins){for(let d=0;d<days;d++)await store.db.prepare('INSERT INTO ledger(user_id,event_key,type,points,knowledge,created_at) VALUES(?,?,?,?,0,?)').run(id,`d:${id}:${d}`,'daily',100,CHALLENGE.start+(d+1)*86400000);for(let n=0;n<spins;n++)await store.db.prepare('INSERT INTO ledger(user_id,event_key,type,points,knowledge,created_at) VALUES(?,?,?,?,0,?)').run(id,`s:${id}:${n}`,'spin',25,CHALLENGE.start+(Math.floor(n/5)+1)*86400000);}
+ await records(uid,7,35);const friends=[];for(let n=0;n<5;n++)friends.push(await user(uid));
+ for(let n=0;n<3;n++){await records(friends[n],3,10);await c.submit(friends[n],{code:'partner-'+n});}
+ assert.equal((await c.status(uid)).progress.qualified,0);
+ for(let n=0;n<3;n++)await c.review(actor,{userId:friends[n],status:'verified',note:'Partner registration record '+n});
+ let r=await c.status(uid);assert.equal(r.progress.qualified,3);assert.equal(r.requirementsMet,false);await c.submit(uid,{code:'partner-owner'});await c.review(actor,{userId:uid,status:'verified',note:'Partner registration record owner'});r=await c.status(uid);assert.equal(r.requirementsMet,true);assert.equal(r.payoutReady,false);assert.equal(r.status,'Reward pending');await assert.rejects(c.submit(friends[4],{code:'partner-owner'}),{status:409});await assert.rejects(c.configure(actor,partner),{status:409});
+});
+test('all places reserved cannot oversubscribe',async t=>{const {c,user,store}=await setup(t);await c.configure(actor,partner);const uid=await user();const original=store.db.prepare.bind(store.db);store.db.prepare=sql=>sql==='SELECT COUNT(*) AS n FROM challenge_entries WHERE campaign=?'?{get:async()=>({n:10000})}:original(sql);await assert.rejects(c.join(uid),{status:409});assert.equal((await original('SELECT COUNT(*) AS n FROM challenge_entries').get()).n,0);});
+async function embeddedPool(){
+  const engine=new PGlite();let tail=Promise.resolve();
+  const query=async(sql,values)=>{
+    if(!values&&sql.includes('CREATE TABLE'))return engine.exec(sql);
+    const result=await engine.query(sql,values);
+    for(const field of result.fields||[])if([20,1700].includes(field.dataTypeID))for(const row of result.rows)if(row[field.name]!==null)row[field.name]=Number(row[field.name]);
+    return {...result,rowCount:result.affectedRows};
+  };
+  const connect=async()=>{const prior=tail;let release;tail=new Promise(r=>release=r);await prior;return {query,release};};
+  return {connect,query:async(...args)=>{const c=await connect();try{return await c.query(...args);}finally{c.release();}},end:async()=>{},destroy:()=>engine.close()};
+}
+
+for(const pg of [false,true])test(`interest requires today's daily and all social tasks, persists once without reserving a place (${pg?'PostgreSQL':'SQLite'})`,async t=>{
+ const {c,user,time,store}=await setup(t,pg);time(CHALLENGE.start-2*86400000);const uid=await user();
+ await assert.rejects(c.registerInterest(uid),{status:409});await store.daily(uid);
+ await assert.rejects(c.registerInterest(uid),{status:409});
+ for(const task of socialTasks){await socialAction(store,uid,{taskId:task.id});await socialAction(store,uid,{taskId:task.id,confirmed:true},true);}
+ let state=await c.interestStatus(uid);assert.equal(state.canRegister,true);
+ time(CHALLENGE.start-86400000);await assert.rejects(c.registerInterest(uid),{status:409});await store.daily(uid);
+ await Promise.all([c.registerInterest(uid),c.registerInterest(uid)]);
+ state=await c.interestStatus(uid);assert.equal(state.interested,true);assert.equal((await c.status(uid)).joined,false);assert.equal((await c.status(uid)).remaining,10000);
+ const report=await c.report(actor);assert.equal(report.interestCount,1);assert.equal(report.interestedUsers[0].user_id,uid);
+ time(CHALLENGE.start);assert.equal((await c.interestStatus(uid)).phase,'active');assert.equal((await c.interestStatus(uid)).interested,true);
+ const second=await user();await assert.rejects(c.registerInterest(second),{status:409});
+});
+
+for(const pg of [false,true])test(`admin participants include joins after launch without interest or Partner submission (${pg?'PostgreSQL':'SQLite'})`,async t=>{
+ const {c,user,time,store}=await setup(t,pg);await c.configure(actor,partner);
+ const first=await user();await c.join(first);time(CHALLENGE.start+86400000);const second=await user();await c.join(second);
+ const r=await c.report(actor);assert.equal(r.interestCount,0);assert.equal(r.submissions.length,0);assert.equal(r.participantCount,2);assert.equal(r.participants[0].user_id,second);assert.equal(Number(r.participants[0].joined_at),CHALLENGE.start+86400000);assert.equal(r.participants[1].user_id,first);
+ await assert.rejects(c.report({role:'brand'}),{status:403});
+ const original=store.db.prepare.bind(store.db);store.db.prepare=sql=>sql==='SELECT COUNT(*) AS n FROM challenge_entries WHERE campaign=?'?{get:async()=>({n:102})}:original(sql);
+ const page=await c.report(actor,new URLSearchParams('page=2'));assert.equal(page.participantPage,2);assert.equal(page.participantPages,2);assert.equal(page.participants.length,0);
+ assert.equal((await c.report(actor,new URLSearchParams('page=invalid'))).participantPage,1);
+});

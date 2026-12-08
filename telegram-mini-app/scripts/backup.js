@@ -1,0 +1,10 @@
+import {DatabaseSync, backup} from 'node:sqlite';
+import {mkdirSync, existsSync} from 'node:fs';
+import {resolve} from 'node:path';
+if(process.env.DATABASE_URL)throw new Error('PostgreSQL is active. Use managed database backups or pg_dump; this command only backs up local SQLite.');
+const source = resolve(process.env.DATABASE_PATH || `data/${process.env.BOT_TOKEN ? 'pruvo-telegram' : 'pruvo-local'}.sqlite`);
+if (!existsSync(source)) throw new Error('No database exists yet. Start PRUVO first.');
+mkdirSync('backups', {recursive: true, mode: 0o700});
+const target = resolve('backups', `pruvo-${new Date().toISOString().replace(/[:.]/g, '-')}.sqlite`);
+const db = new DatabaseSync(source, {readOnly: true});
+await backup(db, target); db.close(); console.log(`Consistent backup saved: ${target}`);

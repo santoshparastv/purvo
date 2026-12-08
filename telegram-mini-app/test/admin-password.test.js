@@ -1,0 +1,26 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {once} from 'node:events';
+import {createApp} from '../src/server.js';
+test('admin passwords replace legacy key, require first change and revoke previous sessions',async t=>{
+ const key='test-private-admin-key-1234567890123456789',app=await createApp({portalAdminKey:key});app.server.listen(0,'127.0.0.1');await once(app.server,'listening');const origin='http://127.0.0.1:'+app.server.address().port;
+ t.after(async()=>{app.server.closeAllConnections();await new Promise(r=>app.server.close(r));await app.store.close();});
+ const req=(path,data,cookie='')=>fetch(origin+'/api/portal/'+path,{method:data?'POST':'GET',headers:{Origin:origin,'Content-Type':'application/json',Cookie:cookie},body:data?JSON.stringify(data):undefined});
+ const cookie=r=>r.headers.get('set-cookie')?.split(';')[0];
+ assert.equal((await req('admin-setup',{username:'owner',password:'temporary-pass-12345'})).status,401);
+ const legacy=cookie(await req('login',{code:key}));
+ const setup=await req('admin-setup',{username:'owner',password:'temporary-pass-12345'},legacy);assert.equal(setup.status,200);const temporary=cookie(setup);
+ assert.equal((await req('analytics',null,legacy)).status,401);
+ assert.equal((await req('analytics',null,temporary)).status,403);
+ assert.equal((await(await req('dashboard',null,temporary)).json()).mustChangePassword,true);
+ assert.equal((await req('login',{code:key})).status,401);
+ assert.equal((await req('admin-signin',{username:'owner',password:'wrong-password-123'})).status,401);
+ const login=await req('admin-signin',{username:'owner',password:'temporary-pass-12345'});assert.equal(login.status,200);
+ assert.equal((await req('admin-password',{currentPassword:'wrong',password:'new-password-98765'},temporary)).status,401);
+ const changed=await req('admin-password',{currentPassword:'temporary-pass-12345',password:'new-password-98765'},temporary);assert.equal(changed.status,200);const current=cookie(changed);
+ assert.equal((await req('analytics',null,cookie(login))).status,401);
+ assert.equal((await req('analytics',null,current)).status,200);
+ assert.equal((await req('admin-setup',{username:'other',password:'temporary-pass-12345'},current)).status,409);
+ const account=await app.store.db.prepare('SELECT * FROM admin_account').get();assert(!account.password_hash.includes('new-password'));assert.equal(account.must_change,0);
+ assert.equal((await req('admin-signin',{username:'owner',password:'new-password-98765'})).status,200);
+});

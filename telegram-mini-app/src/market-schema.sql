@@ -1,0 +1,12 @@
+CREATE TABLE IF NOT EXISTS market_brands(id TEXT PRIMARY KEY,name TEXT NOT NULL,created_at BIGINT NOT NULL,disabled INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS market_invites(hash TEXT PRIMARY KEY,brand_id TEXT NOT NULL REFERENCES market_brands(id),expires_at BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS market_sessions(hash TEXT PRIMARY KEY,role TEXT NOT NULL,brand_id TEXT REFERENCES market_brands(id),admin_hash TEXT,expires_at BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS market_campaigns(id TEXT PRIMARY KEY,brand_id TEXT NOT NULL REFERENCES market_brands(id),request_key TEXT NOT NULL,title TEXT NOT NULL,lesson TEXT NOT NULL,url TEXT NOT NULL,question TEXT NOT NULL,options TEXT NOT NULL,correct INTEGER NOT NULL,reward INTEGER NOT NULL,budget INTEGER NOT NULL,status TEXT NOT NULL,review_note TEXT NOT NULL DEFAULT '',paid_cents BIGINT NOT NULL DEFAULT 0,created_at BIGINT NOT NULL,UNIQUE(brand_id,request_key));
+CREATE TABLE IF NOT EXISTS market_attempts(id TEXT PRIMARY KEY,campaign_id TEXT NOT NULL REFERENCES market_campaigns(id),user_id TEXT NOT NULL REFERENCES users(id),day TEXT NOT NULL,created_at BIGINT NOT NULL,expires_at BIGINT NOT NULL,finished INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS market_completions(campaign_id TEXT NOT NULL REFERENCES market_campaigns(id),user_id TEXT NOT NULL REFERENCES users(id),reward INTEGER NOT NULL,created_at BIGINT NOT NULL,PRIMARY KEY(campaign_id,user_id));
+CREATE TABLE IF NOT EXISTS market_offers(id TEXT PRIMARY KEY,title TEXT NOT NULL,description TEXT NOT NULL,terms TEXT NOT NULL,cost INTEGER NOT NULL,stock INTEGER NOT NULL,status TEXT NOT NULL,created_at BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS market_redemptions(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),offer_id TEXT NOT NULL REFERENCES market_offers(id),request_key TEXT NOT NULL,cost INTEGER NOT NULL,status TEXT NOT NULL,delivery TEXT NOT NULL DEFAULT '',created_at BIGINT NOT NULL,updated_at BIGINT NOT NULL,UNIQUE(user_id,request_key),UNIQUE(user_id,offer_id));
+CREATE TABLE IF NOT EXISTS market_audit(id TEXT PRIMARY KEY,actor TEXT NOT NULL,action TEXT NOT NULL,target TEXT NOT NULL,created_at BIGINT NOT NULL);
+CREATE INDEX IF NOT EXISTS market_attempt_user ON market_attempts(user_id,campaign_id,day);
+CREATE TABLE IF NOT EXISTS market_visits(user_id TEXT NOT NULL REFERENCES users(id),day TEXT NOT NULL,visited_at BIGINT NOT NULL,PRIMARY KEY(user_id,day));
+CREATE INDEX IF NOT EXISTS market_visits_time ON market_visits(user_id,visited_at);
