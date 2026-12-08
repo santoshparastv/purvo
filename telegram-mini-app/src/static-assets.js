@@ -1,7 +1,7 @@
 import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 const root=new URL('../',import.meta.url);
-const files=new Map([
+export const staticFiles=new Map([
  ['/', ['public/index.html','text/html']],['/admin',['public/portal.html','text/html']],['/brands',['public/portal.html','text/html']],['/privacy',['public/privacy.html','text/html']],
  ...['app','portal','market-ui','wallet','bounty','rewarded-ad','spin-ad','privacy','username'].map(name=>['/'+name+'.js',['public/'+name+'.js','text/javascript']]),
  ...['styles','portal'].map(name=>['/'+name+'.css',['public/'+name+'.css','text/css']]),
@@ -12,7 +12,7 @@ const cache=new Map();
 export async function serveStatic(req,res){
  if(!['GET','HEAD'].includes(req.method))return false;
  const path=new URL(req.url,'http://localhost').pathname;
- const file=files.get(path);if(!file)return false;
+ const file=staticFiles.get(path);if(!file)return false;
  let asset=cache.get(path);
  if(!asset){const bytes=await readFile(new URL(file[0],root));asset={bytes,etag:'"'+createHash('sha256').update(bytes).digest('hex')+'"'};cache.set(path,asset);}
  res.setHeader('Content-Type',file[1]+(file[1].startsWith('text/')?'; charset=utf-8':''));
