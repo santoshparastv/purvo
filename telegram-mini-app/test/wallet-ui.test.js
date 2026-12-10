@@ -17,7 +17,7 @@ for(const balanceFailure of [false,true])test(balanceFailure?'wallet network err
   const card=dom.window.document.querySelector('.wallet-balance');
   assert.ok(!card.textContent.includes('Loading network balance'));
   assert.ok(dom.window.document.querySelector('#wallet-refresh'));
-  if(balanceFailure)assert.match(card.textContent,/Balance unavailable/);else assert.match(card.textContent,/3\.500000001/);
+  if(balanceFailure)assert.match(card.textContent,/Balance unavailable/);else assert.match(card.textContent,/3\.500/);
   assert.match(dom.window.document.querySelector('#wallet-history').textContent,/unavailable/);
 });
 

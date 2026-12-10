@@ -484,3 +484,42 @@ body:has(#spin:not([hidden])) #toast{bottom:calc(174px + env(safe-area-inset-bot
 .send-ton-sheet #send-confirm{justify-content:center;margin-top:8px;min-height:48px}
 .send-ton-sheet #send-error:empty{display:none}
 .send-ton-sheet #send-error{color:#ffaaa3;font-size:13px;overflow-wrap:anywhere}
+
+/* Compact wallet surfaces: restrained accents and aligned numeric balances. */
+#wallet>.page-heading{margin:16px 0 20px!important}
+#wallet .wallet-main-card,#wallet .ton-earned-card{padding:16px!important;border-radius:18px;border-color:#30362b;background:linear-gradient(145deg,#191c16,#11130f);box-shadow:inset 0 1px 0 #ffffff05}
+#wallet .wallet-main-card h2{font-size:30px!important;margin:16px 0 6px!important;letter-spacing:-.8px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#wallet .wallet-main-card h2 small{font-size:14px!important;font-weight:500;color:#aab59d;letter-spacing:0}
+#wallet .toncoin-caption{display:none}
+#wallet .wallet-main-card p{font-size:11px}
+#wallet .wallet-inline-address{margin-top:16px;padding:8px!important;border-radius:11px}
+#wallet .wallet-primary-actions{margin-top:14px!important;gap:8px}
+#wallet .wallet-primary-actions>button{height:44px;min-height:44px!important;font-size:13px!important;border-radius:11px}
+#wallet .wallet-assets{margin:22px 0!important}
+#wallet .wallet-section-title{margin-bottom:10px}
+#wallet .wallet-section-title h2{font-size:16px;font-weight:600;letter-spacing:-.25px}
+#wallet .wallet-section-title small,#wallet .wallet-section-title a{font-size:10px}
+#wallet .wallet-asset-list{border-radius:16px;border-color:#30362b}
+#wallet .wallet-asset-row{min-height:70px;padding:13px 14px!important;gap:10px}
+#wallet .asset-symbol{width:32px;height:32px;font-size:14px;border-color:#414b35}
+#wallet .wallet-asset-row strong{font-size:14px;font-weight:600;font-variant-numeric:tabular-nums}
+#wallet .wallet-asset-row small{font-size:10px;margin-top:4px}
+#wallet .wallet-asset-row .asset-value{flex-shrink:1;min-width:0;overflow-wrap:anywhere}
+#wallet .ton-earned-card{margin-bottom:22px}
+#wallet .ton-earned-top{gap:8px;flex-wrap:wrap}
+#wallet .ton-earned-top .kicker{font-size:10px;letter-spacing:.08em}
+#wallet .ton-network{font-size:10px;padding:4px 8px}
+#wallet .reward-main-row{margin:15px 0!important;gap:12px}
+#wallet .reward-main-row h2{font-size:28px;letter-spacing:-.7px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#wallet .reward-main-row h2 small{font-size:13px;font-weight:500;color:#aab59d;letter-spacing:0}
+#wallet .reward-main-row .ton-earned-caption{font-size:11px;line-height:1.5}
+#wallet .reward-main-row #ton-request{min-width:88px;min-height:44px;font-size:12px;padding:10px 12px}
+#wallet .ton-earned-totals{padding:10px 6px;border-radius:11px;background:#ffffff03;border-color:#30362b}
+#wallet .ton-earned-totals>span{font-size:10px;padding:0 8px}
+#wallet .ton-earned-totals strong{font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}
+#wallet .history-row{padding:13px 14px;border-radius:14px;gap:10px}
+#wallet .history-row>.activity-symbol{width:32px;height:32px;font-size:18px}
+#wallet .history-row>span:not(.activity-symbol){font-size:13px}
+#wallet .history-row strong{font-size:13px;font-variant-numeric:tabular-nums}
+#wallet .history-row small{font-size:10px}
+#wallet .footnote{font-size:10px;margin:22px 12px 12px}
