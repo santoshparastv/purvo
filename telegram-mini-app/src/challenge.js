@@ -90,7 +90,12 @@ export class Challenge {
  async configure(actor,data){admin(actor);const title=String(data.title||'').trim();let url;try{url=new URL(data.url);}catch{throw new HttpError(400,'Enter a valid HTTPS Partner URL.');}
   if(url.protocol!=='https:'||url.username||url.password||title.length<3||title.length>100||url.href.length>1000)throw new HttpError(400,'Enter a Partner name and HTTPS URL.');
   if(/(^|\.)wahoopredict\.com$/i.test(url.hostname))throw new HttpError(400,'Betting signup tasks are not supported.');
-  await this.s.tx(async()=>{if(await this.db.prepare('SELECT 1 FROM challenge_signups WHERE campaign=?').get(CHALLENGE.id))throw new HttpError(409,'Partner cannot be changed after submissions begin.');await this.db.prepare('INSERT INTO challenge_partner VALUES(?,?,?) ON CONFLICT(campaign) DO UPDATE SET title=excluded.title,url=excluded.url').run(CHALLENGE.id,title,url.href);});return this.report(actor);
+  await this.s.tx(async()=>{
+   const current=await this.db.prepare('SELECT title,url FROM challenge_partner WHERE campaign=?').get(CHALLENGE.id);
+   const submitted=await this.db.prepare('SELECT 1 FROM challenge_signups WHERE campaign=?').get(CHALLENGE.id);
+   if(submitted&&(!current||current.title!==title))throw new HttpError(409,'Partner name is locked after submissions begin. You can still update its task URL.');
+   await this.db.prepare('INSERT INTO challenge_partner VALUES(?,?,?) ON CONFLICT(campaign) DO UPDATE SET title=excluded.title,url=excluded.url').run(CHALLENGE.id,title,url.href);
+  });return this.report(actor);
  }
  async review(actor,data){admin(actor);if(!['verified','rejected'].includes(data.status)||typeof data.note!=='string'||data.note.trim().length<10||data.note.length>500)throw new HttpError(400,'Provide a verification result and evidence reference (10–500 characters).');
   const r=await this.db.prepare("UPDATE challenge_signups SET status=?,note=?,reviewed_at=? WHERE campaign=? AND user_id=? AND status='pending'").run(data.status,data.note.trim(),this.s.now(),CHALLENGE.id,String(data.userId));if(!r.changes)throw new HttpError(409,'Submission is no longer pending.');return this.report(actor);
