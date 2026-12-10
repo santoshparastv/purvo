@@ -26,7 +26,7 @@ async function api(path, data) {
       body: data === undefined ? undefined : JSON.stringify(data), signal: AbortSignal.timeout(path.startsWith('/wallet')?25000:12000)
     });
   } catch { throw new Error('Connection interrupted. Your saved progress is safe. Please retry.'); }
-  const payload = await response.json();
+  let payload;try{payload=await response.json();}catch{throw new Error('PRUVO is temporarily unavailable. Please retry shortly.');}
   if(epoch!==sessionEpoch)throw new Error("Your session changed. Please try again.");
   if (!response.ok) { const error = new Error(payload.error || 'Please try again.'); error.status = response.status; throw error; }
   return payload;
@@ -138,7 +138,7 @@ async function daily() {
   try { const d = await api('/daily', {}); render(d.profile); toast(d.awarded ? (d.streakBonus?`+${d.dailyReward} daily + ${d.streakBonus.toLocaleString()} streak bonus tPRU!`:`+${d.dailyReward} tPRU. Your streak is growing.`) : 'Today’s tPRU reward is already claimed.'); }
   catch (e) { toast(e.message); } finally { busy = false; render(); }
 }
-const walletController=createWalletController({api,toast,profile:()=>profile,configuration:()=>config.wallet,escapeHTML,formatDate});
+const walletController=createWalletController({api,toast,sheet,close,profile:()=>profile,configuration:()=>config.wallet,escapeHTML,formatDate,onRewards:()=>{if(!(config?.tonWithdrawals||config?.withdrawalPilot))return;let root=document.createElement('div');root.id='ton-reward';const anchor=document.querySelector('#wallet-reward-slot');if(anchor)anchor.before(root);else document.querySelector('#wallet-panel').append(root);marketController.tonReward();}});
 function wallet() { if(requireProfile())tab('wallet'); }
 function learn(index = 0) {
   if (!requireProfile()) return;
@@ -223,7 +223,7 @@ async function boot() {
   if (booting) return; booting = true;
   try {
     const [loadedConfig, loadedSession] = await Promise.all([api('/config'), signedOutFlag ? Promise.resolve(null) : api('/me').catch(e=>{if(e.status===401)return null;throw e;})]);
-    config = loadedConfig; if(config.telegramEnabled)await loadTelegram(); if(signedOutFlag){showSignedOut();return;} let current=loadedSession;
+    config = loadedConfig;if(config.withdrawalPilot&&!document.querySelector('#pilot-banner')){const banner=document.createElement('div');banner.id='pilot-banner';banner.className='practice-note';banner.textContent=config.wallet.network==='mainnet'?'LOCAL MAINNET TEST · REAL TON · One 0.02 TON payment':'LOCAL TESTNET PILOT · Sample qualification · Test TON only';banner.style.cssText='padding:12px;text-align:center;background:#e6f5bc;color:#17230b;position:relative;z-index:100';document.body.prepend(banner);} if(config.telegramEnabled)await loadTelegram(); if(signedOutFlag){showSignedOut();return;} let current=loadedSession;
     if (!current) {
       if (signedOutFlag || profile) { showSignedOut(); return; }
       if (config.sandbox) current = await api('/auth/sandbox', {});
@@ -543,7 +543,7 @@ function showOnboarding(){
 function showWelcome(){$('#onboarding-heading').hidden=true;$('#identity-form').hidden=true;$('#onboarding-welcome').hidden=false;}
 $('#account-details').onclick=()=>{if(!requireProfile())return;sheet(`<span class="kicker">YOUR PRIVATE ACCOUNT DETAILS</span><h2>Make it yours.</h2>${identityForm(profile,true)}`);bindIdentityForm(true);};
 $('#copy-user-id').onclick=async()=>{if(!profile)return;try{await navigator.clipboard.writeText(profile.userId);toast('User ID copied.');}catch{toast(profile.userId);}};
-const marketController=createMarketController({api,escapeHTML,sheet,close,toast,refreshProfile:async()=>render((await api('/me')).profile),getUser:()=>profile?.userId,hiddenBalance:()=>profile?.settings.hideBalance});
+const marketController=createMarketController({tonEnabled:()=>!!(config?.tonWithdrawals||config?.withdrawalPilot),onRewardPaid:()=>{if(location.hash==='#wallet')walletController.show();},api,escapeHTML,sheet,close,toast,refreshProfile:async()=>render((await api('/me')).profile),getUser:()=>profile?.userId,hiddenBalance:()=>profile?.settings.hideBalance});
 const bountyController=createBountyController({api,escapeHTML,formatDate,toast,sheet,close,profile:()=>profile});
 if(new URLSearchParams(location.search).get('view')==='privacy'||location.hash==='#privacy')privacyController.open();
 tab(location.hash.slice(1) || 'home',false); boot();

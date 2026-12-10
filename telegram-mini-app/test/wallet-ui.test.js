@@ -69,6 +69,6 @@ for(const scenario of ['telegram','other','refresh','rejected','lost-response','
     assert.equal(client.parameters.value.tonProof,'nonce-2');
   }else{
     assert.ok(messages.includes('Wallet connected.'));
-    assert.match(dom.window.document.querySelector('#wallet-panel').textContent,/VERIFIED WALLET/);
+    assert.match(dom.window.document.querySelector('#wallet-panel').textContent,/MAIN WALLET BALANCE/);
   }
 });

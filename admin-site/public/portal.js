@@ -192,15 +192,15 @@ async function challengePanel(page=1,submissionsPage=1){
  }catch(e){if(panel.isConnected)panel.textContent=e.message;}
 }
 
-const adminSections=[['social-tasks','Social tasks','16'],['overview','Overview','01'],['users','Users & activity','02'],['challenge','TON challenge','03'],['engagement','Spins & tasks','04'],['referrals','Referral growth','05'],['delivery','Delivery & health','06'],['broadcast','Broadcasts','07'],['analytics','Reports & exports','08'],['campaigns','Partner campaigns','09'],['reward-settings','Reward rules','10'],['rewards','Redemptions','11'],['brands','Brand access','12'],['audit','Admin audit','13'],['security','Security','14'],['reminders','Reminders','15']];
+const adminSections=[['ton-withdrawals','TON withdrawals','17'],['social-tasks','Social tasks','16'],['overview','Overview','01'],['users','Users & activity','02'],['challenge','TON challenge','03'],['engagement','Spins & tasks','04'],['referrals','Referral growth','05'],['delivery','Delivery & health','06'],['broadcast','Broadcasts','07'],['analytics','Reports & exports','08'],['campaigns','Partner campaigns','09'],['reward-settings','Reward rules','10'],['rewards','Redemptions','11'],['brands','Brand access','12'],['audit','Admin audit','13'],['security','Security','14'],['reminders','Reminders','15']];
 function openAdminSection(next){section=next;render();}
 function renderAdminShell(){
  const current=adminSections.find(x=>x[0]===section)||adminSections[0];
- $('#workspace').innerHTML=`<aside class="admin-sidebar"><div class="admin-side-brand"><img src="/pruvo-home-symbol.png" alt=""><div>PRUVO<small>OPERATIONS</small></div></div><nav aria-label="Admin sections">${adminSections.map(([id,label,n])=>`<button data-section="${id}" aria-pressed="${section===id}"><span>${n}</span>${label}</button>`).join('')}</nav><small class="admin-side-note">Mini App control centre<br>All reporting times in UTC</small></aside><div class="admin-content"><div class="admin-topbar"><div><p class="eyebrow">PRUVO / MINI APP</p><h1>${current[1]}</h1></div><button id="refresh">↻ Refresh</button></div><div id="panel"></div></div>`;
+ $('#workspace').innerHTML=`<aside class="admin-sidebar"><div class="admin-side-brand"><img src="/pruvo-home-symbol.png" alt=""><div>PRUVO<small>OPERATIONS</small></div></div><nav aria-label="Admin sections">${adminSections.filter(([id])=>id!=='ton-withdrawals'||data.withdrawalPilot).map(([id,label,n])=>`<button data-section="${id}" aria-pressed="${section===id}"><span>${n}</span>${label}</button>`).join('')}</nav><small class="admin-side-note">Mini App control centre<br>All reporting times in UTC</small></aside><div class="admin-content"><div class="admin-topbar"><div><p class="eyebrow">PRUVO / MINI APP</p><h1>${current[1]}</h1></div><button id="refresh">↻ Refresh</button></div><div id="panel"></div></div>`;
  $('#refresh').onclick=()=>refresh().catch(e=>status(e.message));
  document.querySelectorAll('[data-section]').forEach(b=>b.onclick=()=>openAdminSection(b.dataset.section));
  if(['overview','engagement','referrals','delivery'].includes(section))operationsPanel();
- else if(section==='social-tasks')socialTasksPanel();else if(section==='reminders')remindersPanel();else if(section==='challenge')challengePanel();else if(section==='users')userList();else if(section==='broadcast')broadcastPanel();else if(section==='analytics')analyticsPanel();else if(section==='campaigns')campaigns(true);else if(section==='reward-settings')earningSettings();else if(section==='rewards')rewards();else if(section==='brands')brands();else if(section==='audit')adminAuditPanel();else if(section==='security')adminPasswordPanel();
+ else if(section==='ton-withdrawals')tonWithdrawalsPanel();else if(section==='social-tasks')socialTasksPanel();else if(section==='reminders')remindersPanel();else if(section==='challenge')challengePanel();else if(section==='users')userList();else if(section==='broadcast')broadcastPanel();else if(section==='analytics')analyticsPanel();else if(section==='campaigns')campaigns(true);else if(section==='reward-settings')earningSettings();else if(section==='rewards')rewards();else if(section==='brands')brands();else if(section==='audit')adminAuditPanel();else if(section==='security')adminPasswordPanel();
 }
 function reportTable(title,rows,columns){return `<article class="card"><h2>${esc(title)}</h2><div class="report-table"><table><thead><tr>${columns.map(([k,label])=>`<th>${esc(label)}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${columns.map(([key])=>`<td>${esc(row[key]??'—')}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="${columns.length}">No recorded activity.</td></tr>`}</tbody></table></div></article>`;}
 const adminNumber=value=>Number(value||0).toLocaleString('en-US');
@@ -270,4 +270,30 @@ async function socialTasksPanel(){
  f.onsubmit=e=>{e.preventDefault();action(e.submitter,async()=>{const d=formData(f),existing=tasks.find(t=>t.id===f.dataset.socialId);await api('social-tasks',{...d,...(existing?{id:existing.id,revision:existing.revision}:{}),reward:Number(d.reward),active:d.active==='true'});await socialTasksPanel();status('Saved. Mini App cards refresh automatically within 30 seconds.');});};
  });
  }catch(error){if(panel.isConnected)panel.textContent=error.message;}
+}
+
+let treasurySdk;
+async function connectTreasury(network='testnet'){
+ if(!window.TON_CONNECT_UI)await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='/vendor/tonconnect-ui.min.js';s.onload=resolve;s.onerror=()=>reject(Error('Wallet SDK could not load.'));document.head.append(s);});
+ if(!treasurySdk){treasurySdk=new window.TON_CONNECT_UI.TonConnectUI({manifestUrl:location.origin+'/tonconnect-manifest.json',analytics:{mode:'off'}});treasurySdk.setConnectionNetwork(network==='mainnet'?'-239':'-3');treasurySdk.onStatusChange(()=>{if(section==='ton-withdrawals')tonWithdrawalsPanel();});await treasurySdk.connectionRestored;}
+ if(!treasurySdk.connected)await treasurySdk.openModal();
+}
+async function tonWithdrawalsPanel(){
+ const panel=$('#panel');panel.innerHTML='<p>Loading TON withdrawals…</p>';
+ try{const d=await api('ton-withdrawals');if(section!=='ton-withdrawals')return;
+ panel.innerHTML=`<article class="card"><h2>TON withdrawals · ${esc(d.network)}</h2><p>Approve, sign from the treasury wallet, then verify delivery. ${d.network==='mainnet'?'REAL TON — mainnet payment.':'Test TON only.'}</p><p style="overflow-wrap:anywhere">Treasury: ${esc(d.treasury||'Not configured')}</p><button id="connect-treasury">${treasurySdk?.connected?'Disconnect admin wallet':'1. Connect admin wallet'}</button><p>${treasurySdk?.connected?'Wallet connected. Approve the request below, then confirm the transfer in your wallet.':'Connect the treasury wallet first. Connecting alone does not approve or send a payment.'}</p><p>Approved requests are locked against repeat approval. If a wallet request is cancelled or interrupted, reconcile it before sending anything again.</p></article>${d.rows.map(r=>`<article class="card"><span class="pill">${esc(r.note?.startsWith('Transfer received')?'Needs review · storage fees':r.status==='paid'?'Completed':r.status)}</span><h3>${esc(r.name)} · ${Number(r.amount)/1e9} ${d.network==='mainnet'?'TON':'test TON'}</h3><p style="overflow-wrap:anywhere">${esc(r.address)}</p><small>${esc(r.id)}</small>${r.note?`<p role="status">${esc(r.note)}</p>`:''}${r.status==='pending'?`<button data-ton-approve="${esc(r.id)}">2. Approve & sign payment</button><form data-ton-reject="${esc(r.id)}"><label>Rejection reason<input name="note" required minlength="5" maxlength="500"></label><button>Reject request</button></form>`:r.status==='approved'?`<button data-ton-check="${esc(r.id)}">Check payment</button>`:r.tx_hash?`<a target="_blank" rel="noopener noreferrer" href="https://${d.network==='testnet'?'testnet.':''}tonviewer.com/transaction/${esc(r.tx_hash)}">Confirmed transaction</a>`:`<p>${esc(r.note)}</p>`}</article>`).join('')||'<p>No withdrawal requests.</p>'}`;
+ $('#connect-treasury').onclick=()=>action($('#connect-treasury'),async()=>{if(treasurySdk?.connected){await treasurySdk.disconnect();await tonWithdrawalsPanel();return;}await connectTreasury(d.network);});
+ panel.querySelectorAll('[data-ton-approve]').forEach(b=>b.onclick=()=>action(b,async()=>{
+ if(!d.treasury)throw Error('Configure a treasury first.');
+ await connectTreasury(d.network);
+ if(!treasurySdk.connected){status('Finish connecting your admin wallet, then click Approve & sign payment.');return;}
+ if(treasurySdk.account.chain!==(d.network==='mainnet'?'-239':'-3')||treasurySdk.account.address!==d.treasury)throw Error('Select the configured treasury wallet on the selected TON network.');
+ if(!confirm('Approve this '+d.network+' withdrawal and sign the transfer in your treasury wallet?'))return;
+ const result=await api('ton-withdrawal-review',{id:b.dataset.tonApprove,decision:'approve'});
+ try{await treasurySdk.sendTransaction(result.transaction);}finally{await tonWithdrawalsPanel();}
+ status('Wallet request submitted. Use Check payment to verify delivery.');
+ }));
+ panel.querySelectorAll('[data-ton-check]').forEach(b=>b.onclick=()=>action(b,async()=>{await api('ton-withdrawal-confirm',{id:b.dataset.tonCheck});await tonWithdrawalsPanel();}));
+ panel.querySelectorAll('[data-ton-reject]').forEach(f=>f.onsubmit=ev=>{ev.preventDefault();action(f.querySelector('button'),async()=>{await api('ton-withdrawal-review',{id:f.dataset.tonReject,decision:'reject',note:f.elements.note.value});await tonWithdrawalsPanel();});});
+ }catch(err){panel.textContent=err.message;}
 }

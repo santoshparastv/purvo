@@ -18,6 +18,7 @@ export default async function handler(req,res){
       portalAdminKey:process.env.PORTAL_ADMIN_KEY||'',
       googleClientId:process.env.GOOGLE_CLIENT_ID||'',
       googleClientSecret:process.env.GOOGLE_CLIENT_SECRET||'',
+      tonWithdrawals:true,payoutTreasury:'UQAuJaTlrAjqp5_2_-kBt11aC-UM8YGE-gmTq5fAvpfLsVqk',
       tonNetwork:'mainnet',tonRpcUrl:process.env.TON_RPC_URL||'',tonApiKey:process.env.TON_API_KEY||''
     })).catch(error=>{application=undefined;throw error;});
     const app=await application;

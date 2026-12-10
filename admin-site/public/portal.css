@@ -29,8 +29,8 @@ label{font-size:14px}.card p{font-size:16px}#partner-auth .primary{width:100%;ma
 .admin-topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:4px 0 20px;border-bottom:1px solid #27282e;margin-bottom:22px}
 .admin-topbar h1{font-size:30px;letter-spacing:-1px;margin:8px 0 0}
 .admin-topbar .eyebrow{font-size:9px;letter-spacing:2px;margin:0}
-:root[data-portal=admin] button{font-size:12px;border-radius:10px;min-height:40px;border-color:#34363e;background:#1b1d23}
-:root[data-portal=admin] button:hover:not(:disabled){border-color:#676b78;background:#272a32}
+:root[data-portal=admin] main button{font-size:12px;border-radius:10px;min-height:40px;border-color:#34363e;background:#1b1d23}
+:root[data-portal=admin] main button:hover:not(:disabled){border-color:#676b78;background:#272a32}
 :root[data-portal=admin] .primary{background:#eeeef0;color:#111;font-weight:650}
 :root[data-portal=admin] .primary:hover:not(:disabled){background:#fff}
 :root[data-portal=admin] .card{border:1px solid #292b32;background:linear-gradient(145deg,#15161b,#101115);border-radius:18px;padding:22px;margin:14px 0}

@@ -1,6 +1,6 @@
 import { createHash, createPublicKey, verify, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { Address, Cell, contractAddress, loadStateInit, fromNano } from '@ton/core';
+import { Address, Cell, contractAddress, loadStateInit, loadTransaction, fromNano } from '@ton/core';
 import { HttpError, digest } from './auth.js';
 const contracts = JSON.parse(readFileSync(new URL('./wallet-contracts.json', import.meta.url))).wallets;
 const sha = value => createHash('sha256').update(value).digest();
@@ -31,7 +31,7 @@ export function verifyWalletProof(data, {
       publicKey,
       proof
     } = data;
-    if (network !== '-239' || chain !== network || typeof address !== 'string' || address.length > 100 || typeof walletStateInit !== 'string' || walletStateInit.length > 12000 || !proof || typeof proof !== 'object') fail();
+    if (!['-239','-3'].includes(network) || chain !== network || typeof address !== 'string' || address.length > 100 || typeof walletStateInit !== 'string' || walletStateInit.length > 12000 || !proof || typeof proof !== 'object') fail();
     if (typeof proof.timestamp !== 'number' && !(typeof proof.timestamp === 'string' && /^\d{1,12}$/.test(proof.timestamp))) fail();
     const stamp = Number(proof.timestamp);
     if (!Number.isSafeInteger(stamp) || stamp < 0 || now / 1000 - stamp > 300 || stamp - now / 1000 > 30) fail();
@@ -64,7 +64,7 @@ export function verifyWalletProof(data, {
       address: addr.toRawString(),
       friendlyAddress: addr.toString({
         bounceable: false,
-        testOnly: false
+        testOnly: network === '-3'
       }),
       network,
       version: known.name
@@ -81,13 +81,13 @@ export class WalletService {
     apiKey = '',
     fetcher = fetch
   } = {}) {
-    if (network !== 'mainnet') throw new Error('Only TON mainnet is supported. Set TON_NETWORK=mainnet.');
+    if (!['mainnet','testnet'].includes(network)) throw new Error('Invalid TON network.');
     this.store = store;
     this.network = network;
-    this.chain = '-239';
+    this.chain = network === 'testnet' ? '-3' : '-239';
     this.fetcher = fetcher;
     this.apiKey = apiKey;
-    this.rpcUrl = rpcUrl || 'https://toncenter.com/api/v2/jsonRPC';
+    this.rpcUrl = rpcUrl || (network === 'testnet' ? 'https://testnet.toncenter.com/api/v2/jsonRPC' : 'https://toncenter.com/api/v2/jsonRPC');
     const url = new URL(this.rpcUrl);
     if (url.protocol !== 'https:' || url.username || url.password) throw new Error('TON_RPC_URL must be an HTTPS endpoint.');
     this.cache = new Map();
@@ -140,10 +140,10 @@ export class WalletService {
       connected: true,
       address: row.address,
       friendlyAddress: row.friendly_address,
-      network: 'mainnet',
+      network: this.network,
       networkMatches: row.network === this.chain,
       verifiedAt: row.verified_at,
-      explorerUrl: `https://tonviewer.com/${row.friendly_address}`
+      explorerUrl: `https://${this.network==='testnet'?'testnet.':''}tonviewer.com/${row.friendly_address}`
     };
   }
   async disconnect(uid) {
@@ -231,14 +231,18 @@ export class WalletService {
     if (old && old.address === linked.address && old.expires > this.store.now()) return old.value;
     let history;
     try{
-      history=linked.accountState==='active'?await this.rpc('getTransactions',{address:linked.address,limit:10,archival:false}):[];
+      // Undeployed wallets can already have incoming transfers and a funded balance.
+      history=await this.rpc('getTransactions',{address:linked.address,limit:10,archival:true});
       if(!Array.isArray(history)||history.length>10)throw Error();
     }catch{return {...linked,transactions:null,activityError:'Recent transactions are temporarily unavailable. Your balance is shown above.'};}
     const amount = v => typeof v === 'string' && /^\d{1,40}$/.test(v) ? BigInt(v) : 0n;
     const transactions = history.map(tx => {
       const incoming = amount(tx.in_msg?.value),
         outgoing = (Array.isArray(tx.out_msgs) ? tx.out_msgs : []).reduce((sum, m) => sum + amount(m.value), 0n);
+      let storageConsumed=false;
+      try{const d=loadTransaction(Cell.fromBase64(tx.data).beginParse()).description;storageConsumed=incoming>0n&&d.type==='generic'&&d.computePhase.type==='skipped'&&d.computePhase.reason==='no-gas'&&d.storagePhase?.storageFeesCollected===incoming;}catch{}
       return {
+        storageConsumed,
         hash: typeof tx.transaction_id?.hash === 'string' ? tx.transaction_id.hash.slice(0, 100) : '',
         timestamp: Number.isSafeInteger(tx.utime) ? tx.utime * 1000 : null,
         direction: outgoing > 0n ? 'sent' : incoming > 0n ? 'received' : 'activity',

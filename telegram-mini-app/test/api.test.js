@@ -468,14 +468,14 @@ test('bug bounty HTTP reports stay private, reject forgery and safely retry conc
   assert.equal(exported.bugReports[0].id, id);
   assert.equal(JSON.stringify(exported).includes(data.requestKey), false);
 });
-test('mainnet-only config, non-mainnet wallet isolation and ad video range support', async t => {
+test('mainnet default config, non-mainnet wallet isolation and ad video range support', async t => {
   const a = await app(t),
     cfg = await (await a.request('/api/config')).json();
   assert.equal(cfg.wallet.chain, '-239');
   assert.equal(cfg.wallet.network, 'mainnet');
   await assert.rejects(async () => await createApp({
     tonNetwork: 'other'
-  }), /Only TON mainnet/);
+  }), /Invalid TON network/);
   const user = await a.login(),
     uid = await a.store.authenticate(user.cookie.split('=')[1]);
   await a.store.db.prepare('INSERT INTO wallets VALUES(?,?,?,?,?)').run(uid, '0:' + '00'.repeat(32), '-3', 'other-network-address', Date.now());

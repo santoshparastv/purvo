@@ -1,3 +1,5 @@
+import {EarnedTonWithdrawals} from './ton-earnings.js';
+import {TonWithdrawals} from './ton-withdrawals.js';
 import {reminderReport} from './reminder-reports.js';
 import {queueChallengeReminders} from './challenge-reminders.js';
 import {operationsReport} from './operations.js';
@@ -84,6 +86,11 @@ export async function createApp({
   production = false,
   sandbox = !botToken && !production,
   tonNetwork = 'mainnet',
+  withdrawalPilot = false,
+  tonWithdrawals = false,
+  mainnetTest = null,
+  pilotChallengeClosed = false,
+  payoutTreasury = '',
   tonRpcUrl = '',
   tonApiKey = '',
   adsgramBlockId = '',
@@ -98,6 +105,9 @@ export async function createApp({
   if (sandbox && (production || botToken)) throw new Error('Sandbox must be isolated from Telegram authentication.');
   if (botUsername && !/^[A-Za-z0-9_]{5,32}$/.test(botUsername)) throw new Error('Invalid BOT_USERNAME.');
   if (origin && new URL(origin).origin !== origin) throw new Error('APP_ORIGIN must be an origin without a path or trailing slash.');
+  if(tonWithdrawals&&(!production||sandbox||withdrawalPilot||mainnetTest||tonNetwork!=='mainnet'||!payoutTreasury))throw Error('Live withdrawals require production mainnet configuration.');
+  if(mainnetTest&&(!withdrawalPilot||tonNetwork!=='mainnet'))throw Error('Mainnet test requires isolated withdrawal pilot.');
+  if(withdrawalPilot&&(production||!sandbox||vercel||databaseOptions.pool||/^postgres/.test(database)))throw Error('Withdrawal pilot requires an isolated local sandbox database.');
   const store = await Store.open(database, now, databaseOptions);
   let market;try{market=new Market(store,portalAdminKey);}catch(error){await store.close();throw error;}
   market.adminAuth=new AdminAuth(market);
@@ -126,6 +136,7 @@ export async function createApp({
     apiKey: tonApiKey,
     fetcher
   }); } catch(error) { await store.close(); throw error; }
+  let withdrawals;try{withdrawals=tonWithdrawals?new EarnedTonWithdrawals(store,challenge,wallet,{treasury:payoutTreasury}):new TonWithdrawals(store,challenge,wallet,{enabled:withdrawalPilot,mainnetTest,treasury:payoutTreasury,closeAt:withdrawalPilot&&pilotChallengeClosed?0:CHALLENGE.end});await withdrawals.initialize();}catch(error){await store.close();throw error;}
   const handler = async (req, res) => {
     let activityRecord=null;
     const json=async(res,status,data)=>{
@@ -222,6 +233,9 @@ export async function createApp({
             if(req.method==='GET')return json(res,200,{tasks:await listSocialTasks(store,true)});
             if(req.method==='POST')return json(res,200,await saveSocialTask(store,market,actor,await body(req)));
           }
+          if(path==='/api/portal/ton-withdrawals'&&req.method==='GET')return json(res,200,await withdrawals.report(actor));
+          if(path==='/api/portal/ton-withdrawal-review'&&req.method==='POST')return json(res,200,await withdrawals.review(actor,await body(req)));
+          if(path==='/api/portal/ton-withdrawal-confirm'&&req.method==='POST')return json(res,200,await withdrawals.confirm(actor,await body(req)));
           if(path==='/api/portal/reminders'&&req.method==='GET')return json(res,200,await reminderReport(store,actor,url.searchParams));
           if(path==='/api/portal/operations'&&req.method==='GET')return json(res,200,await operationsReport(store,actor));
           if(path==='/api/portal/challenge-member'&&req.method==='GET'){
@@ -245,7 +259,7 @@ export async function createApp({
             return json(res,200,{...detail,snapshot:{points:profile.points,streak:profile.streak,spinsToday:profile.spinsToday,spinPointsToday:profile.spinPointsToday,dailyClaimed:profile.dailyClaimed,socialCompleted:profile.completedSocialTaskIds?.length||0}});
           }
           if(path==='/api/portal/analytics'&&req.method==='GET')return json(res,200,await analytics.report(actor,url.searchParams));
-          if(path==='/api/portal/dashboard'&&req.method==='GET')return json(res,200,await market.dashboard(actor));
+          if(path==='/api/portal/dashboard'&&req.method==='GET')return json(res,200,{...await market.dashboard(actor),withdrawalPilot:withdrawalPilot||tonWithdrawals});
           if(req.method==='POST'){
             const data=await body(req);
             if(path==='/api/portal/logout'){await store.db.prepare('DELETE FROM market_sessions WHERE hash=?').run(digest(portalToken));portalCookie('');return json(res,200,{ok:true});}
@@ -264,12 +278,14 @@ export async function createApp({
           return json(res, 200, {
           name: 'PRUVO',
           version: '0.15.1',
+          withdrawalPilot,
+          tonWithdrawals:withdrawalPilot||tonWithdrawals,
           sandbox,
           telegramEnabled: !!botToken,
           botUsername,
           ads,
           wallet: {
-            enabled: expected.protocol === 'https:',
+            enabled: expected.protocol === 'https:' || withdrawalPilot,
             network: wallet.network,
             chain: wallet.chain,
             manifestUrl: expectedOrigin + '/tonconnect-manifest.json'
@@ -311,6 +327,8 @@ export async function createApp({
         activityRecord={uid,method:req.method,path,ip:clientIP(req,vercel),agent:String(req.headers['user-agent']||'')};
         await recordActivity(store,uid);
         await market.visit(uid);
+        if(req.method==='GET'&&path==='/api/ton-reward')return json(res,200,await withdrawals.status(uid));
+        if(req.method==='POST'&&path==='/api/ton-withdrawal'){return json(res,200,await withdrawals.request(uid,await body(req)));}
         if(req.method==='GET'&&path==='/api/challenge/interest')return json(res,200,await challenge.interestStatus(uid));
         if(req.method==='GET'&&path==='/api/challenge')return json(res,200,await challenge.status(uid));
         if(req.method==='GET'&&path==='/api/market/campaigns')return json(res,200,{campaigns:await market.campaigns(uid)});
@@ -381,7 +399,7 @@ export async function createApp({
           if (path === '/api/onboarding') return json(res, 200, await store.saveIdentity(uid, data));
           if (path === '/api/wallet/challenge' || path === '/api/wallet/verify') {
             await store.requireOnboarding(uid);
-            if (expected.protocol !== 'https:') throw new HttpError(503, 'Wallet connection is not available on this app address yet.');
+            if (expected.protocol !== 'https:' && !(withdrawalPilot && ['localhost','127.0.0.1'].includes(expected.hostname))) throw new HttpError(503, 'Wallet connection requires an HTTPS app address.');
             return json(res, 200, path.endsWith('/challenge') ? await wallet.challenge(uid, token) : await wallet.link(uid, token, data, expected.hostname));
           }
           if (path === '/api/wallet/disconnect') return json(res, 200, await wallet.disconnect(uid));

@@ -377,3 +377,23 @@ test('full name is optional while email and Twitter remain required', async t =>
   assert.equal(profile.fullName,'');
   assert.equal(profile.onboarded,true);
 });
+
+test('testnet wallet proof links only on testnet and reports its correct explorer',async t=>{
+ const {store,uid,token,wallet}=await setup(t,{network:'testnet'});await complete(store,uid);
+ const challenge=await wallet.challenge(uid,token),f=fixture(challenge.payload);f.data.chain='-3';f.resign();
+ assert.throws(()=>verifyWalletProof(f.data,{domain:'app.test',network:'-239',now:epoch}),{status:400});
+ const linked=await wallet.link(uid,token,f.data,'app.test');assert.equal(linked.network,'testnet');assert.equal(linked.networkMatches,true);assert.match(linked.explorerUrl,/testnet.tonviewer/);
+});
+
+ test('undeployed wallets show incoming TON transfers in recent activity',async t=>{
+ const {store,uid,token,wallet}=await setup(t,{fetcher:async(url,options)=>{
+ const req=JSON.parse(options.body);
+ if(req.method==='getAddressInformation')return Response.json({result:{balance:'1000000000',state:'uninitialized'}});
+ assert.equal(req.params.archival,true);
+ return Response.json({result:[{transaction_id:{hash:'receipt'},utime:epoch/1000,in_msg:{value:'1000000000'},out_msgs:[],fee:'0'}]});
+ }});
+ await complete(store,uid);await wallet.link(uid,token,fixture((await wallet.challenge(uid,token)).payload).data,'app.test');
+ const result=await wallet.activity(uid);
+ assert.equal(result.accountState,'uninitialized');assert.equal(result.transactions.length,1);
+ assert.equal(result.transactions[0].direction,'received');assert.equal(result.transactions[0].amount,'1');
+ });
