@@ -74,6 +74,7 @@ export function createWalletController({api,toast,profile,configuration,escapeHT
   }
   function paint(data){
     const p=profile();if(!p)return;
+    const previousReward=$('#ton-reward');
     $('#wallet-network').textContent=configuration().network==='testnet'?'TON TESTNET':'TON MAINNET';
     if(!data.connected){
       $('#wallet-panel').innerHTML=`<div class="wallet-empty"><span>◇</span><h2>Your wallet. Your control.</h2><p>${configuration().network==='testnet'?'Select Testnet inside your wallet before connecting. Open this app using its HTTPS test link.':'Link a TON wallet to see your balance and recent activity.'} Approve an ownership signature in your wallet; connecting does not send funds.</p><button class="primary" id="wallet-telegram" ${configuration().enabled?'':'disabled'}>Connect Telegram · Walt <span>↗</span></button><button class="secondary" id="wallet-connect" ${configuration().enabled?'':'disabled'}>Connect another wallet <span>↗</span></button>${configuration().enabled?'':'<p class="practice-note">Wallet connection is not available yet.</p>'}</div><div class="wallet-safety"><strong>Keep your keys to yourself.</strong><p>PRUVO will never ask for your recovery phrase, private key or login code.</p></div>`;
@@ -87,6 +88,7 @@ export function createWalletController({api,toast,profile,configuration,escapeHT
     const refresh=$('#wallet-refresh');refresh.className='wallet-refresh-control';refresh.textContent='Refresh';const tools=$('#wallet-panel .wallet-buttons');tools.remove();const heading=$('#wallet .page-heading')||main;heading.querySelector('.wallet-refresh-control')?.remove();if(heading!==main)heading.append($('#wallet-network'));heading.append(refresh);refresh.textContent='⟳';refresh.setAttribute('aria-label','Refresh wallet');
     const assets=$('#wallet-panel .wallet-tpru');assets.className='wallet-assets';assets.innerHTML=`<div class="wallet-section-title"><h2>Assets</h2><small>2 tokens</small></div><div class="wallet-asset-list"><div class="wallet-asset-row"><span class="asset-symbol" aria-hidden="true">◇</span><div><strong>TON</strong><small>Toncoin · Native</small></div><div class="asset-value"><strong>${data.balance===undefined?'—':p.settings.hideBalance?'••••':formatTonBalance(data.balance)} TON</strong><small>${configuration().network==='testnet'?'Testnet':'Mainnet'}</small></div></div><div class="wallet-asset-row"><span class="asset-symbol points">P</span><div><strong>tPRU</strong><small class="conversion-note">Will convert to PRUVO</small></div><div class="asset-value"><strong>${p.settings.hideBalance?'••••':Number(p.points||0).toLocaleString('en-US')} tPRU</strong><small>Pre-TGE</small></div></div></div>`;
     const rewardSlot=document.createElement('div');rewardSlot.id='wallet-reward-slot';assets.before(rewardSlot);
+    if(previousReward)rewardSlot.before(previousReward);
     main.querySelector('h2').insertAdjacentHTML('beforeend','<span class="toncoin-caption">Toncoin</span>');$('#wallet-send').textContent='↑ Send';$('#wallet-receive').textContent='↓ Receive';
     const activityTitle=$('#wallet-panel .section-label');activityTitle.classList.add('wallet-section-title');activityTitle.insertAdjacentHTML('beforeend',`<a href="${escapeHTML(data.explorerUrl)}" target="_blank" rel="noopener noreferrer">Explorer ↗</a>`);
     $('#wallet-history').querySelectorAll('.history-row').forEach((row,i)=>{const t=data.transactions[i],incoming=t.direction==='received';row.insertAdjacentHTML('afterbegin',`<span class="activity-symbol" aria-hidden="true">${incoming?'↙':'↗'}</span>`);const value=row.querySelector('strong');value.insertAdjacentText('afterbegin',incoming?'+':t.direction==='sent'?'-':'');});
@@ -103,16 +105,18 @@ export function createWalletController({api,toast,profile,configuration,escapeHT
   }
   async function show(){
     if(!profile()?.onboarded)return;const sequence=++request;
-    $('#wallet-panel').innerHTML='<p class="practice-note">Loading your wallet…</p>';
+    if(!$('#wallet-panel').children.length)$('#wallet-panel').innerHTML='<p class="practice-note">Loading your wallet…</p>';
     try{
-      const data=await api('/wallet');if(sequence!==request||!profile())return;linked=data;paint(data);
+      let data=await api('/wallet');if(sequence!==request||!profile())return;
       if(data.connected&&data.networkMatches){
-        let balance;
-        try{balance=await api('/wallet/balance');if(sequence!==request||!profile())return;linked=balance;paint(balance);}
-        catch(e){if(sequence===request&&profile())paint({...data,balanceError:'Balance unavailable. Tap Refresh to try again.',activityError:e.message});return;}
-        try{const current=await api('/wallet/activity');if(sequence===request&&profile()){linked=current;paint(current);}}
-        catch(e){if(sequence===request&&profile())paint({...balance,activityError:'Recent transactions are temporarily unavailable. Your balance is still available.'});}
+        const [balance,activity]=await Promise.allSettled([api('/wallet/balance'),api('/wallet/activity')]);
+        if(sequence!==request||!profile())return;
+        if(activity.status==='fulfilled')data={...data,...activity.value};
+        if(balance.status==='fulfilled')data={...data,...balance.value,transactions:data.transactions};
+        else data={...data,balanceError:'Balance unavailable. Tap Refresh to try again.'};
+        if(activity.status==='rejected')data={...data,activityError:'Recent transactions are temporarily unavailable. Your balance is still available.'};
       }
+      linked=data;paint(data);
     }catch(e){if(sequence===request){$('#wallet-panel').innerHTML=`<p class="error-copy">${escapeHTML(e.message)}</p><button class="secondary" id="wallet-retry">Retry</button>`;$('#wallet-retry').onclick=show;}}
   }
   function reset(){++request;++connection;pendingProof=null;verifying=false;setBusy(false);linked=null;if(sdk?.connected)sdk.disconnect().catch(()=>{});}

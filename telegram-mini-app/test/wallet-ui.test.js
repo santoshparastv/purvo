@@ -3,6 +3,27 @@ import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
 import {createWalletController} from '../public/wallet.js';
 
+test('refresh keeps cards visible and renders once after balance and activity settle',async t=>{
+ const dom=new JSDOM('<span id="wallet-network"></span><div id="wallet-panel"><div class="wallet-assets">Existing assets</div><div id="ton-reward">Existing rewards</div></div>');
+ const before={window:globalThis.window,document:globalThis.document};
+ globalThis.window=dom.window;globalThis.document=dom.window.document;
+ t.after(()=>{Object.assign(globalThis,before);dom.window.close();});
+ const panel=document.querySelector('#wallet-panel'),assets=panel.firstElementChild,reward=document.querySelector('#ton-reward');
+ let release,paints=0;
+ const pending=new Promise(r=>release=r);
+ const data={connected:true,networkMatches:true,friendlyAddress:'verified',explorerUrl:'https://tonviewer.com/verified'};
+ const controller=createWalletController({api:async path=>path==='/wallet'?data:path==='/wallet/balance'?{...data,balance:'1.25'}:pending,
+ profile:()=>({onboarded:true,settings:{}}),configuration:()=>({enabled:true}),toast:()=>{},escapeHTML:String,formatDate:String,onRewards:()=>paints++});
+ const loading=controller.show();await new Promise(r=>setImmediate(r));
+ assert.equal(panel.firstElementChild,assets);
+ assert.equal(document.querySelector('#ton-reward'),reward);
+ assert.equal(paints,0);
+ release({...data,transactions:[]});await loading;
+ assert.equal(paints,1);
+ assert.equal(document.querySelector('#ton-reward'),reward);
+ assert.match(document.querySelector('.wallet-assets').textContent,/1\.250 TON/);
+});
+
 for(const balanceFailure of [false,true])test(balanceFailure?'wallet network errors replace the balance loading message with a visible retry state':'wallet renders a successful balance even when history fails',async t=>{
   const dom=new JSDOM('<span id="wallet-network"></span><div id="wallet-panel"></div>');
   const before={window:globalThis.window,document:globalThis.document};

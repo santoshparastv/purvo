@@ -138,7 +138,7 @@ async function daily() {
   try { const d = await api('/daily', {}); render(d.profile); toast(d.awarded ? (d.streakBonus?`+${d.dailyReward} daily + ${d.streakBonus.toLocaleString()} streak bonus tPRU!`:`+${d.dailyReward} tPRU. Your streak is growing.`) : 'Today’s tPRU reward is already claimed.'); }
   catch (e) { toast(e.message); } finally { busy = false; render(); }
 }
-const walletController=createWalletController({api,toast,sheet,close,profile:()=>profile,configuration:()=>config.wallet,escapeHTML,formatDate,onRewards:()=>{if(!(config?.tonWithdrawals||config?.withdrawalPilot))return;let root=document.createElement('div');root.id='ton-reward';const anchor=document.querySelector('#wallet-reward-slot');if(anchor)anchor.before(root);else document.querySelector('#wallet-panel').append(root);marketController.tonReward();}});
+const walletController=createWalletController({api,toast,sheet,close,profile:()=>profile,configuration:()=>config.wallet,escapeHTML,formatDate,onRewards:()=>{if(!(config?.tonWithdrawals||config?.withdrawalPilot))return;let root=document.querySelector('#ton-reward');if(!root){root=document.createElement('div');root.id='ton-reward';const anchor=document.querySelector('#wallet-reward-slot');if(anchor)anchor.before(root);else document.querySelector('#wallet-panel').append(root);}marketController.tonReward();}});
 function wallet() { if(requireProfile())tab('wallet'); }
 function learn(index = 0) {
   if (!requireProfile()) return;
