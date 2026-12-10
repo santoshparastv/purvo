@@ -14,9 +14,12 @@ export const socialCatalogSchema=`CREATE TABLE IF NOT EXISTS social_task_catalog
  icon TEXT NOT NULL,reward INTEGER NOT NULL,active INTEGER NOT NULL,revision INTEGER NOT NULL)`;
 export async function listSocialTasks(store,all=false){
  const rows=await store.db.prepare('SELECT * FROM social_task_catalog ORDER BY id').all();
+ const ordering=await store.db.prepare('SELECT id,position FROM social_task_order').all();
+ const positions=new Map(ordering.map(r=>[r.id,r.position]));
  const catalog=new Map(socialTasks.map(t=>[t.id,{...t,active:1,revision:0}]));
  for(const row of rows)catalog.set(row.id,row);
- return [...catalog.values()].filter(t=>all||t.active===1);
+ return [...catalog.values()].map((t,i)=>({...t,position:positions.get(t.id)??i+1}))
+  .sort((a,b)=>a.position-b.position).map((t,i)=>({...t,position:i+1})).filter(t=>all||t.active===1);
 }
 export async function saveSocialTask(store,market,actor,data){
  if(actor?.role!=='admin')throw new HttpError(403,'Admin access required.');
@@ -27,18 +30,28 @@ export async function saveSocialTask(store,market,actor,data){
  if(!Number.isSafeInteger(data.reward)||data.reward<1||data.reward>1000000)throw new HttpError(400,'Reward must be between 1 and 1000000 tPRU.');
  if(typeof data.active!=='boolean')throw new HttpError(400,'Choose active or paused.');
  return store.tx(async()=>{
- const current=data.id?(await listSocialTasks(store,true)).find(t=>t.id===data.id):null;
+ const catalog=await listSocialTasks(store,true),current=data.id?catalog.find(t=>t.id===data.id):null;
  if(data.id&&!current)throw new HttpError(404,'Social task not found.');
  if(current&&data.revision!==current.revision)throw new HttpError(409,'This task changed. Refresh before saving.');
  const id=current?.id||'social-'+randomUUID(),revision=(current?.revision||0)+1;
- await store.db.prepare(`INSERT INTO social_task_catalog(id,title,description,url,icon,reward,active,revision) VALUES(?,?,?,?,?,?,?,?)
- ON CONFLICT(id) DO UPDATE SET title=excluded.title,description=excluded.description,url=excluded.url,icon=excluded.icon,reward=excluded.reward,active=excluded.active,revision=excluded.revision`).run(id,title,description,url,icon,data.reward,Number(data.active),revision);
- await market.audit(actor,current?'social_task_updated':'social_task_created',JSON.stringify({id,before:current,after:{title,description,url,icon,reward:data.reward,active:data.active,revision}}));
+ const position=data.position??current?.position??catalog.length+1,max=catalog.length+(current?0:1);
+ if(!Number.isSafeInteger(position)||position<1||position>max)throw new HttpError(400,`Display order must be a whole number from 1 to ${max}.`);
+ const ordered=catalog.filter(t=>t.id!==id);
+ ordered.splice(position-1,0,{id,title,description,url,icon,reward:data.reward,active:Number(data.active),revision});
+ for(let index=0;index<ordered.length;index++){
+  const task=ordered[index],before=catalog.find(t=>t.id===task.id);
+  if(task.id!==id&&before.position!==index+1)task.revision++;
+  if(task.id===id||before.position!==index+1)await store.db.prepare(`INSERT INTO social_task_catalog(id,title,description,url,icon,reward,active,revision) VALUES(?,?,?,?,?,?,?,?)
+   ON CONFLICT(id) DO UPDATE SET title=excluded.title,description=excluded.description,url=excluded.url,icon=excluded.icon,reward=excluded.reward,active=excluded.active,revision=excluded.revision`).run(task.id,task.title,task.description,task.url,task.icon,task.reward,task.active,task.revision);
+  await store.db.prepare('INSERT INTO social_task_order(id,position) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET position=excluded.position').run(task.id,index+1);
+ }
+ await market.audit(actor,current?'social_task_updated':'social_task_created',JSON.stringify({id,before:current,after:{title,description,url,icon,reward:data.reward,active:data.active,revision,position},order:ordered.map(t=>t.id)}));
  return {id,revision};
  });
 }
 export async function installSocialTasks(store){
   await store.db.exec(socialCatalogSchema);
+  await store.db.exec('CREATE TABLE IF NOT EXISTS social_task_order(id TEXT PRIMARY KEY,position INTEGER NOT NULL)');
   await store.db.exec(`CREATE TABLE IF NOT EXISTS social_task_starts (
     user_id TEXT NOT NULL REFERENCES users(id),task_id TEXT NOT NULL,started_at BIGINT NOT NULL,
     PRIMARY KEY(user_id,task_id))`);
