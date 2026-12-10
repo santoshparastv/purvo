@@ -16,14 +16,15 @@ for(const pg of [false,true])test(`admin can correct task URL after submissions 
  const progress=(await c.status(first)).progress;
  await c.configure(actor,{...partner,url:'https://example.org/new-signup'});
  time(CHALLENGE.end+1);
- await c.configure(actor,{...partner,url:'https://example.org/corrected-link'});
+ await c.configure(actor,{title:'Updated task name',url:'https://example.org/corrected-link'});
  const state=await c.status(first);
  assert.equal(state.partner.url,'https://example.org/corrected-link');
+ assert.equal(state.partner.title,'Updated task name');
  assert.deepEqual(state.progress,progress);
  assert.deepEqual(await store.db.prepare('SELECT * FROM challenge_signups ORDER BY user_id').all(),before);
  await assert.rejects(c.configure({role:'brand'},{...partner,url:'https://example.org/other'}),{status:403});
  await assert.rejects(c.configure(actor,{...partner,url:'javascript:alert(1)'}),{status:400});
- await assert.rejects(c.configure(actor,{...partner,title:'Different task'}),{status:409});
+ await assert.rejects(c.configure(actor,{...partner,title:'x'}),{status:400});
  await assert.rejects(c.submit(second,{code:'late-submission'}),{status:409});
 });
 for(const pg of [false,true])test(`challenge dates, authentication and idempotent reservation (${pg?'PostgreSQL':'SQLite'})`,async t=>{const {c,user,time,store}=await setup(t,pg),uid=await user();time(CHALLENGE.start-1);await assert.rejects(c.join(uid),{status:409});time(CHALLENGE.start);await assert.rejects(c.join(uid),{status:409});await assert.rejects(c.configure({role:'brand'},partner),{status:403});await c.configure(actor,partner);assert.equal((await c.interestStatus(uid)).joined,false);await Promise.all([c.join(uid),c.join(uid)]);assert.equal((await c.interestStatus(uid)).joined,true);assert.equal((await c.status(uid)).remaining,9999);assert.equal((await store.db.prepare('SELECT COUNT(*) AS n FROM challenge_entries').get()).n,1);const second=await user();time(CHALLENGE.end);await assert.rejects(c.join(second),{status:409});assert.equal((await c.status(uid)).joined,true);});
@@ -33,7 +34,7 @@ test('three qualified friends require real daily/spin records and verified signu
  for(let n=0;n<3;n++){await records(friends[n],3,10);await c.submit(friends[n],{code:'partner-'+n});}
  assert.equal((await c.status(uid)).progress.qualified,0);
  for(let n=0;n<3;n++)await c.review(actor,{userId:friends[n],status:'verified',note:'Partner registration record '+n});
- let r=await c.status(uid);assert.equal(r.progress.qualified,3);assert.equal(r.requirementsMet,false);await c.submit(uid,{code:'partner-owner'});await c.review(actor,{userId:uid,status:'verified',note:'Partner registration record owner'});r=await c.status(uid);assert.equal(r.requirementsMet,true);assert.equal(r.payoutReady,false);assert.equal(r.status,'Reward pending');await assert.rejects(c.submit(friends[4],{code:'partner-owner'}),{status:409});await c.configure(actor,partner);await assert.rejects(c.configure(actor,{...partner,title:'Different Partner'}),{status:409});
+ let r=await c.status(uid);assert.equal(r.progress.qualified,3);assert.equal(r.requirementsMet,false);await c.submit(uid,{code:'partner-owner'});await c.review(actor,{userId:uid,status:'verified',note:'Partner registration record owner'});r=await c.status(uid);assert.equal(r.requirementsMet,true);assert.equal(r.payoutReady,false);assert.equal(r.status,'Reward pending');await assert.rejects(c.submit(friends[4],{code:'partner-owner'}),{status:409});await c.configure(actor,partner);await c.configure(actor,{...partner,title:'Updated Partner'});assert.equal((await c.status(uid)).requirementsMet,true);
 });
 test('all places reserved cannot oversubscribe',async t=>{const {c,user,store}=await setup(t);await c.configure(actor,partner);const uid=await user();const original=store.db.prepare.bind(store.db);store.db.prepare=sql=>sql==='SELECT COUNT(*) AS n FROM challenge_entries WHERE campaign=?'?{get:async()=>({n:10000})}:original(sql);await assert.rejects(c.join(uid),{status:409});assert.equal((await original('SELECT COUNT(*) AS n FROM challenge_entries').get()).n,0);});
 async function embeddedPool(){
