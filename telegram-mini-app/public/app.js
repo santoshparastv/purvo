@@ -396,7 +396,7 @@ const spinAdController=createSpinAdController({api,sheet,close,setCleanup:fn=>sh
 $('#spin-center').onclick=()=>$('#spin-button').click();
 $('#spin-button').onclick=async()=>{
   if(!requireProfile()||busy||profile.spinsToday>=5)return;
-  busy=true;render();const owner=profile.userId;
+  busy=true;render();const owner=profile.userId;let spinError='';
   try {
     if(!profile.pendingSpin){
       const d=await api('/spin/prepare',{});if(profile?.userId!==owner)return;
@@ -413,7 +413,7 @@ $('#spin-button').onclick=async()=>{
     if(profile?.userId!==owner)return;
     const d=await api('/spin',request);if(profile?.userId!==owner)return;render(d.profile);
     toast(d.awarded?`+${pointsText(d.reward)} tPRU claimed.`:'This reward is already claimed.');
-  }catch(e){if(profile?.userId===owner){toast(e.message);try{render((await api('/me')).profile);}catch{}}}finally{busy=false;render();}
+  }catch(e){if(profile?.userId===owner){spinError=e.message;toast(e.message);try{render((await api('/me')).profile);}catch{}}}finally{busy=false;render();if(spinError&&profile?.userId===owner&&currentPage==='spin')$('#spin-result').textContent=spinError;}
 };
 function rankMedal(rank){
   if(rank>3)return '';

@@ -29,6 +29,7 @@ test('spin reveals a pending amount, then the first reward is claimed without an
 test('later spin reveals before ad; closing the claim ad retains the same reward',async t=>{
   const f=fixture(t,1);f.center.click();assert.deepEqual(f.calls,['/spin/prepare']);f.finishSpin();await f.settle();
   f.button.click();assert.equal(f.calls.at(-1),'ad');f.rejectAd();await f.settle();assert.equal(f.c.profile.pendingSpin.reward,250);assert.equal(f.c.profile.spinsToday,1);
+  assert.equal(f.c.$('#spin-result').textContent,'Ad cancelled');
   f.button.click();f.finishAd();await f.settle();assert.equal(f.calls.at(-1),'/spin');f.finishSpin();await f.settle();assert.equal(f.c.profile.spinsToday,2);
 });
 test('both spin entry points remain disabled after five daily spins',t=>{
