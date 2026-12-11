@@ -13,11 +13,13 @@ export class UserAudit{
  CREATE INDEX IF NOT EXISTS admin_referrer_users ON users(referrer_id,kind);
  CREATE INDEX IF NOT EXISTS user_request_history_expiry ON user_request_history(created_at);`);}
  async record({uid,method,path,status,ip,agent}){
+  if(this.s.now()>=this.nextCleanup){this.nextCleanup=this.s.now()+60000;await this.db.prepare('DELETE FROM user_request_history WHERE id IN (SELECT id FROM user_request_history WHERE created_at<? ORDER BY created_at LIMIT 5000)').run(this.s.now()-90*DAY);}
+  // Successful polling is not a user action. Keep failures and explicit writes.
+  if(method==='GET'&&status<400&&['/api/me','/api/social-tasks','/api/ton-reward','/api/wallet','/api/wallet/balance','/api/wallet/activity'].includes(path))return;
   // Record route names, never request bodies, query strings, headers or tokens.
   const action=/^\/api\/[a-z/-]{1,80}$/.test(path)?path:'/api/other';
   const device=/android/i.test(agent)?'Android':/iphone|ipad/i.test(agent)?'iOS':/windows/i.test(agent)?'Windows':/macintosh|mac os/i.test(agent)?'macOS':/linux/i.test(agent)?'Linux':'Unknown';
   await this.db.prepare('INSERT INTO user_request_history VALUES(?,?,?,?,?,?,?,?)').run(randomUUID(),uid,this.s.now(),method,action,status,ip,device);
-  if(this.s.now()>=this.nextCleanup){this.nextCleanup=this.s.now()+60000;await this.db.prepare('DELETE FROM user_request_history WHERE id IN (SELECT id FROM user_request_history WHERE created_at<? ORDER BY created_at LIMIT 5000)').run(this.s.now()-90*DAY);}
  }
  async search(actor,p){admin(actor);const offset=page(p),q=(p.get('q')||'').trim();if(q.length>100)throw new HttpError(400,'Search is too long.');
  const pattern='%'+q.toLowerCase().replace(/[\\%_]/g,'\\$&')+'%';
@@ -62,6 +64,6 @@ export class UserAudit{
  const wallet=await this.db.prepare('SELECT friendly_address AS address,network,verified_at AS verifiedAt FROM wallets WHERE user_id=?').get(uid)||null;
  const rewards=await this.db.prepare('SELECT type,COUNT(*) AS awards,SUM(points) AS points FROM ledger WHERE user_id=? AND created_at>=? AND created_at<=? GROUP BY type').all(uid,start,end);
  await this.market.audit(actor,'user_history_viewed',uid);
- return {from,to,user:{...user,displayName:displayName(user)},wallet,rewards,ips,history:rows.slice(0,50),nextOffset:rows.length>50?offset+50:null,until,retentionDays:90,notes:'Activity records describe server requests, not every screen tap. Request and IP history begins when tracking was enabled and covers the last 90 days. Older saved rewards, task attempts and daily visits remain available. IP addresses may be shared or change; they do not prove identity or location. Duplicate reward-session and request entries describe different events, not extra rewards.'};
+ return {from,to,user:{...user,displayName:displayName(user)},wallet,rewards,ips,history:rows.slice(0,50),nextOffset:rows.length>50?offset+50:null,until,retentionDays:90,notes:'Activity records describe explicit server actions and failures, not every screen tap. Successful background polling is excluded from new request history. Request and IP history begins when tracking was enabled and covers the last 90 days. Older saved rewards, task attempts and daily visits remain available. IP addresses may be shared or change; they do not prove identity or location. Duplicate reward-session and request entries describe different events, not extra rewards.'};
  }
 }

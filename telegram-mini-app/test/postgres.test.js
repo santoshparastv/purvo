@@ -186,7 +186,7 @@ test('PostgreSQL persists hashed administrator credentials and rotates sessions'
 test('PostgreSQL user audit history merges records and searches safely',async t=>{
  const pool=await embeddedPool();t.after(()=>pool.destroy());const store=await Store.open('postgresql://fixture',Date.now,{pool}),market=new AdminMarket(store),audit=new UserAudit(store,market);await audit.initialize();
  const auth=await store.telegram({id:'893442',firstName:'Audit member',replayKey:'audit-pg',startParam:''}),uid=await store.authenticate(auth.token);await complete(store,uid);await store.daily(uid);
- await audit.record({uid,method:'GET',path:'/api/me',status:200,ip:'2001:db8::1',agent:'iPhone'});
+ await audit.record({uid,method:'POST',path:'/api/daily',status:200,ip:'2001:db8::1',agent:'iPhone'});
  const report=await audit.detail({role:'admin'},new URLSearchParams({id:uid}));assert.equal(report.ips[0].ip,'2001:db8::1');assert.equal((await audit.team({role:'admin'},new URLSearchParams({id:uid}))).counts.total,0);assert(report.history.some(x=>x.category==='Reward'));assert.equal((await audit.search({role:'admin'},new URLSearchParams('q=893442'))).users.length,1);
 });
 

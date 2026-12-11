@@ -61,13 +61,13 @@ test('photo picker previews, changes caption limit and submits the selected imag
  assert.equal(doc.querySelector('#broadcast-photo-preview').hidden,true);assert.equal(f.elements.message.maxLength,4000);
 });
 
-test('operations overview renders recorded counts and switches to current spin tracking',async t=>{
+test('operations overview renders recorded counts and keeps delivery controls separate',async t=>{
  const dom=new JSDOM(await readFile(new URL('../public/portal.html',import.meta.url),'utf8'),{url:'https://pruvo.example/admin',runScripts:'outside-only'});t.after(()=>dom.window.close());
  const a={generatedAt:1,base:{total:12,referred:3},activity:{dau:4},timeline:[{day:'2026-12-01',active:4,joined:2}],rewards:[{type:'spin',points:1500,awards:2,users:1}],spins:{total:2,players:1,free:1,adSpins:1,fullDays:0},ads:{sessions:1,completed:1,used:1},referrals:{qualified:3,referrers:2,bonus:700},sponsors:[],notes:[]};
  const o={generatedAt:1,challenge:{joined:7,remaining:9993,pool:10000,partner:[{status:'pending',count:2}]},notifications:{enabled:11,optedOut:1,blocked:2},broadcasts:[{status:'failed',count:3}],outbox:[],errors:[],latest:[{id:'a',username:'<img src=x>',joined:1,onboarded:true},{id:'b',username:'user_0786a0d29ad9d507',fullName:'Priya Sharma',name:'Priya',joined:1,onboarded:true},{id:'c',username:'user_3b306b65224b9ad9',name:'Telegram member',joined:1}],notes:[],adsProvider:'Adsgram',spinRewards:[{points:250,chance:40},{points:5000,chance:2}]};
  dom.window.fetch=async url=>({ok:true,json:async()=>url.endsWith('/dashboard')?{role:'admin',campaigns:[]}:url.includes('/analytics?')?a:o});
  dom.window.eval(await readFile(new URL('../public/portal.js',import.meta.url),'utf8'));const flush=()=>new Promise(r=>setTimeout(r,0));await flush();const d=dom.window.document;
  assert.equal(d.querySelector('[data-section=overview]').getAttribute('aria-pressed'),'true');assert.match(d.querySelector('#panel').textContent,/7 participants/);assert.match(d.querySelector('#panel').textContent,/1,500/);assert.equal(d.querySelector('.admin-member-row img'),null);assert.match(d.querySelector('#panel').textContent,/Priya Sharma/);assert.match(d.querySelector('#panel').textContent,/Telegram member/);assert.doesNotMatch(d.querySelector('#panel').textContent,/user_[a-f0-9]{16}/);
- d.querySelector('[data-section=engagement]').click();await flush();assert.match(d.querySelector('#panel').textContent,/5,000/);assert.match(d.querySelector('#panel').textContent,/Adsgram/);assert.match(d.querySelector('#panel').textContent,/not ad impressions/);
+ assert.equal(d.querySelector('[data-section=engagement]'),null);assert.equal(d.querySelector('[data-section=referrals]'),null);assert.ok(d.querySelector('[data-section=analytics]'));
  d.querySelector('[data-section=delivery]').click();await flush();assert.match(d.querySelector('#panel').textContent,/Separate from preference/);assert.ok(d.querySelector('#operations-export'));
 });

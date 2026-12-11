@@ -26,14 +26,17 @@ test('analytics API rejects anonymous and Mini App sessions and permits authenti
  const origin='http://127.0.0.1:'+app.server.address().port;
  const req=(path,body,cookie='')=>fetch(origin+path,{method:body?'POST':'GET',headers:{Origin:origin,'Content-Type':'application/json',Cookie:cookie},body:body?JSON.stringify(body):undefined});
  assert.equal((await req('/api/portal/analytics')).status,401);
+ assert.equal((await req('/api/portal/analytics-tasks')).status,401);
  assert.equal((await req('/api/portal/operations')).status,401);
  assert.equal((await req('/api/portal/challenge-member?id=someone')).status,401);
  const user=await req('/api/auth/sandbox',{});assert.equal((await req('/api/portal/analytics',null,user.headers.get('set-cookie'))).status,401);
  const admin=await req('/api/portal/login',{code:key});assert.equal(admin.status,200);
  const response=await req('/api/portal/analytics',null,admin.headers.get('set-cookie'));assert.equal(response.status,200);assert.equal((await response.json()).base.total,0);
+ const taskResponse=await req('/api/portal/analytics-tasks',null,admin.headers.get('set-cookie'));assert.equal(taskResponse.status,200);assert.equal((await taskResponse.json()).summary.users,0);
  const ops=await req('/api/portal/operations',null,admin.headers.get('set-cookie'));assert.equal(ops.status,200);const overview=await ops.json();assert.equal(overview.challenge.joined,0);assert.equal(overview.notifications.registered,0);assert.equal(overview.spinRewards.at(-1).points,5000);assert.equal(overview.challenge.payoutReady,false);
  const market=new Market(app.store,key);const invite=await market.invite({role:'admin'},{name:'Brand analytics'});
  const brand=await req('/api/portal/login',{code:invite.code});assert.equal(brand.status,200);assert.equal((await req('/api/portal/analytics',null,brand.headers.get('set-cookie'))).status,403);
+ assert.equal((await req('/api/portal/analytics-tasks',null,brand.headers.get('set-cookie'))).status,403);
  assert.equal((await req('/api/portal/operations',null,brand.headers.get('set-cookie'))).status,403);assert.equal((await req('/api/portal/challenge-member?id=someone',null,brand.headers.get('set-cookie'))).status,403);
  const page=await (await req('/')).text();assert(!page.includes('/api/portal/analytics'));assert(!page.includes('href="/admin"'));
 });

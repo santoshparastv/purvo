@@ -10,6 +10,7 @@ import {listSocialTasks,saveSocialTask,socialAction} from './social-tasks.js';
 import {UserAudit,clientIP} from './user-audit.js';
 import {AdminAuth} from './admin-auth.js';
 import {Analytics} from './analytics.js';
+import {TaskReports} from './task-reports.js';
 import {PartnerGoogle} from './partner-google.js';
 import {rewardPolicy} from './reward-policy.js';
 import {recordActivity,referralTeam,pingReferral,pingAllReferrals} from './growth.js';
@@ -120,7 +121,8 @@ export async function createApp({
   try{await userAudit.initialize();}catch(error){await store.close();throw error;}
   await migrateNotificationDefaults(store);
   const analytics=new Analytics(store);
-  try{await analytics.initialize();}catch(error){await store.close();throw error;}
+  const taskReports=new TaskReports(store);
+  try{await analytics.initialize();await taskReports.initialize();}catch(error){await store.close();throw error;}
   const google=new PartnerGoogle(market,{clientId:googleClientId,clientSecret:googleClientSecret,fetcher});
   let ads;
   try{ads=configureRewardedAds(store,adsgramBlockId);}catch(error){await store.close();throw error;}
@@ -259,6 +261,7 @@ export async function createApp({
             return json(res,200,{...detail,snapshot:{points:profile.points,streak:profile.streak,spinsToday:profile.spinsToday,spinPointsToday:profile.spinPointsToday,dailyClaimed:profile.dailyClaimed,socialCompleted:profile.completedSocialTaskIds?.length||0}});
           }
           if(path==='/api/portal/analytics'&&req.method==='GET')return json(res,200,await analytics.report(actor,url.searchParams));
+          if(path==='/api/portal/analytics-tasks'&&req.method==='GET')return json(res,200,await taskReports.report(actor,url.searchParams));
           if(path==='/api/portal/dashboard'&&req.method==='GET')return json(res,200,{...await market.dashboard(actor),withdrawalPilot:withdrawalPilot||tonWithdrawals});
           if(req.method==='POST'){
             const data=await body(req);
