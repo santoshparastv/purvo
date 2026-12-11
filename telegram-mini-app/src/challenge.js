@@ -1,7 +1,7 @@
 import {displayName} from './notification-name.js';
 import {socialStatus,socialTasks} from './social-tasks.js';
 import {HttpError} from './auth.js';
-export const CHALLENGE = Object.freeze({id:'pruvo-2026',name:'Pruvo Challenge',start:Date.parse('2026-11-30T00:00:00Z'),end:Date.parse('2026-12-10T18:30:00Z'),pool:10000,reward:1});
+export const CHALLENGE = Object.freeze({id:'pruvo-2026',name:'Pruvo Challenge',start:Date.parse('2026-11-30T00:00:00Z'),enrollmentEnd:Date.parse('2026-12-10T18:30:00Z'),end:Date.parse('2026-12-17T18:30:00Z'),pool:10000,reward:1});
 const admin=a=>{if(a?.role!=='admin')throw new HttpError(403,'Admin access required.');};
 export class Challenge {
  constructor(store){this.s=store;this.db=store.db;}
@@ -19,7 +19,7 @@ export class Challenge {
   const day=new Date(this.s.now()).toISOString().slice(0,10);
   const daily=!!await this.db.prepare('SELECT 1 FROM ledger WHERE event_key=?').get(`daily:${uid}:${day}`);
   const social=await socialStatus(this.s,uid),pending=socialTasks.filter(t=>!social.completedSocialTaskIds.includes(t.id)).map(t=>({id:t.id,title:t.title}));
-  return {joined,interested:!!saved,registeredAt:saved?.created_at||null,dailyComplete:daily,pendingSocial:pending,canRegister:daily&&!pending.length,opensAt:CHALLENGE.start,phase:this.s.now()<CHALLENGE.start?'upcoming':this.s.now()>=CHALLENGE.end?'ended':'active'};
+  return {joined,enrollmentClosed:this.s.now()>=CHALLENGE.enrollmentEnd,interested:!!saved,registeredAt:saved?.created_at||null,dailyComplete:daily,pendingSocial:pending,canRegister:daily&&!pending.length,opensAt:CHALLENGE.start,phase:this.s.now()<CHALLENGE.start?'upcoming':this.s.now()>=CHALLENGE.end?'ended':'active'};
  }
  async registerInterest(uid){
   await this.s.requireOnboarding(uid);
@@ -50,15 +50,15 @@ export class Challenge {
    (SELECT COUNT(*) FROM ledger l WHERE l.user_id=u.id AND l.type='spin' AND l.created_at>=? AND l.created_at<?) AS spins,
    (SELECT status FROM challenge_signups s WHERE s.campaign=? AND s.user_id=u.id) AS partner_status
    FROM users u LEFT JOIN accounts a ON a.user_id=u.id WHERE u.referrer_id=? AND u.kind='telegram' AND u.created_at>=? AND u.created_at<?`).all(CHALLENGE.start,CHALLENGE.end,CHALLENGE.start,CHALLENGE.end,CHALLENGE.id,uid,CHALLENGE.start,CHALLENGE.end);
-  const qualified=friends.filter(f=>f.completed_at&&f.checkins>=3&&f.spins>=10&&f.partner_status==='verified').length;
-  const requirementsMet=!!entry&&own.checkins>=7&&own.spinDays>=7&&friends.length>=5&&qualified>=3&&signup?.status==='verified';
-  return {...CHALLENGE,interest:await this.interestStatus(uid),phase:now<CHALLENGE.start?'upcoming':now>=CHALLENGE.end?'ended':'active',joined:!!entry,remaining:Math.max(0,CHALLENGE.pool-Number(count.n)),progress:{...own,referrals:friends.length,qualified},partner:partner||null,signup:signup||null,requirementsMet,payoutReady:false,status:requirementsMet?'Reward pending':entry?(now>=CHALLENGE.end?'Challenge ended · requirements incomplete':'In progress'):'Not joined',friends:friends.slice(0,100).map(f=>({username:f.username||'Member',displayName:displayName(f),checkins:Number(f.checkins),spins:Number(f.spins),partner:f.partner_status||'required',qualified:!!f.completed_at&&f.checkins>=3&&f.spins>=10&&f.partner_status==='verified'}))};
+  const qualified=friends.filter(f=>f.completed_at&&f.checkins>=3&&f.spins>=10).length;
+  const requirementsMet=!!entry&&Number(entry.joined_at)<CHALLENGE.enrollmentEnd&&own.checkins>=7&&own.spinDays>=7&&friends.length>=5&&qualified>=3;
+  return {...CHALLENGE,enrollmentClosed:now>=CHALLENGE.enrollmentEnd,interest:await this.interestStatus(uid),phase:now<CHALLENGE.start?'upcoming':now>=CHALLENGE.end?'ended':'active',joined:!!entry,remaining:Math.max(0,CHALLENGE.pool-Number(count.n)),progress:{...own,referrals:friends.length,qualified},partner:partner||null,signup:signup||null,requirementsMet,payoutReady:false,status:requirementsMet?'Reward pending':entry?(now>=CHALLENGE.end?'Challenge ended · requirements incomplete':'In progress'):'Not joined',friends:friends.slice(0,100).map(f=>({username:f.username||'Member',displayName:displayName(f),checkins:Number(f.checkins),spins:Number(f.spins),partner:f.partner_status||'required',qualified:!!f.completed_at&&f.checkins>=3&&f.spins>=10}))};
  }
  async join(uid){
   await this.s.requireOnboarding(uid);
   await this.s.tx(async()=>{
    if(await this.db.prepare('SELECT 1 FROM challenge_entries WHERE campaign=? AND user_id=?').get(CHALLENGE.id,uid))return;
-   const now=this.s.now();if(now<CHALLENGE.start||now>=CHALLENGE.end)throw new HttpError(409,'Join from 30 November 2026, 00:00 UTC until 10 December 2026, 18:30 UTC.');
+   const now=this.s.now();if(now<CHALLENGE.start||now>=CHALLENGE.enrollmentEnd)throw new HttpError(409,'New registrations are closed. Only previously registered participants can complete the challenge.');
    const user=await this.db.prepare('SELECT kind FROM users WHERE id=?').get(uid);if(user?.kind!=='telegram')throw new HttpError(403,'Sign in through Telegram to join.');
    if(!await this.db.prepare('SELECT 1 FROM challenge_partner WHERE campaign=?').get(CHALLENGE.id))throw new HttpError(409,'Enrollment is not open yet. Please check back soon.');
    const count=await this.db.prepare('SELECT COUNT(*) AS n FROM challenge_entries WHERE campaign=?').get(CHALLENGE.id);

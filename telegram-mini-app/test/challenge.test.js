@@ -28,13 +28,13 @@ for(const pg of [false,true])test(`admin can correct task URL after submissions 
  await assert.rejects(c.submit(second,{code:'late-submission'}),{status:409});
 });
 for(const pg of [false,true])test(`challenge dates, authentication and idempotent reservation (${pg?'PostgreSQL':'SQLite'})`,async t=>{const {c,user,time,store}=await setup(t,pg),uid=await user();time(CHALLENGE.start-1);await assert.rejects(c.join(uid),{status:409});time(CHALLENGE.start);await assert.rejects(c.join(uid),{status:409});await assert.rejects(c.configure({role:'brand'},partner),{status:403});await c.configure(actor,partner);assert.equal((await c.interestStatus(uid)).joined,false);await Promise.all([c.join(uid),c.join(uid)]);assert.equal((await c.interestStatus(uid)).joined,true);assert.equal((await c.status(uid)).remaining,9999);assert.equal((await store.db.prepare('SELECT COUNT(*) AS n FROM challenge_entries').get()).n,1);const second=await user();time(CHALLENGE.end);await assert.rejects(c.join(second),{status:409});assert.equal((await c.status(uid)).joined,true);});
-test('three qualified friends require real daily/spin records and verified signup; submission alone cannot qualify',async t=>{const {c,user,store}=await setup(t),uid=await user();await c.configure(actor,partner);await c.join(uid); // Write immutable fixture events with explicit campaign times.
+test('qualification uses activity and referrals without requiring Partner verification',async t=>{const {c,user,store}=await setup(t),uid=await user();await c.configure(actor,partner);await c.join(uid); // Write immutable fixture events with explicit campaign times.
  async function records(id,days,spins){for(let d=0;d<days;d++)await store.db.prepare('INSERT INTO ledger(user_id,event_key,type,points,knowledge,created_at) VALUES(?,?,?,?,0,?)').run(id,`d:${id}:${d}`,'daily',100,CHALLENGE.start+(d+1)*86400000);for(let n=0;n<spins;n++)await store.db.prepare('INSERT INTO ledger(user_id,event_key,type,points,knowledge,created_at) VALUES(?,?,?,?,0,?)').run(id,`s:${id}:${n}`,'spin',25,CHALLENGE.start+(Math.floor(n/5)+1)*86400000);}
  await records(uid,7,35);const friends=[];for(let n=0;n<5;n++)friends.push(await user(uid));
  for(let n=0;n<3;n++){await records(friends[n],3,10);await c.submit(friends[n],{code:'partner-'+n});}
- assert.equal((await c.status(uid)).progress.qualified,0);
+ assert.equal((await c.status(uid)).progress.qualified,3);assert.equal((await c.status(uid)).requirementsMet,true);
  for(let n=0;n<3;n++)await c.review(actor,{userId:friends[n],status:'verified',note:'Partner registration record '+n});
- let r=await c.status(uid);assert.equal(r.progress.qualified,3);assert.equal(r.requirementsMet,false);await c.submit(uid,{code:'partner-owner'});await c.review(actor,{userId:uid,status:'verified',note:'Partner registration record owner'});r=await c.status(uid);assert.equal(r.requirementsMet,true);assert.equal(r.payoutReady,false);assert.equal(r.status,'Reward pending');await assert.rejects(c.submit(friends[4],{code:'partner-owner'}),{status:409});await c.configure(actor,partner);await c.configure(actor,{...partner,title:'Updated Partner'});assert.equal((await c.status(uid)).requirementsMet,true);
+ let r=await c.status(uid);assert.equal(r.progress.qualified,3);assert.equal(r.requirementsMet,true);await c.submit(uid,{code:'partner-owner'});await c.review(actor,{userId:uid,status:'verified',note:'Partner registration record owner'});r=await c.status(uid);assert.equal(r.requirementsMet,true);assert.equal(r.payoutReady,false);assert.equal(r.status,'Reward pending');await assert.rejects(c.submit(friends[4],{code:'partner-owner'}),{status:409});await c.configure(actor,partner);await c.configure(actor,{...partner,title:'Updated Partner'});assert.equal((await c.status(uid)).requirementsMet,true);
 });
 test('all places reserved cannot oversubscribe',async t=>{const {c,user,store}=await setup(t);await c.configure(actor,partner);const uid=await user();const original=store.db.prepare.bind(store.db);store.db.prepare=sql=>sql==='SELECT COUNT(*) AS n FROM challenge_entries WHERE campaign=?'?{get:async()=>({n:10000})}:original(sql);await assert.rejects(c.join(uid),{status:409});assert.equal((await original('SELECT COUNT(*) AS n FROM challenge_entries').get()).n,0);});
 async function embeddedPool(){
@@ -48,6 +48,18 @@ async function embeddedPool(){
   const connect=async()=>{const prior=tail;let release;tail=new Promise(r=>release=r);await prior;return {query,release};};
   return {connect,query:async(...args)=>{const c=await connect();try{return await c.query(...args);}finally{c.release();}},end:async()=>{},destroy:()=>engine.close()};
 }
+
+for(const pg of [false,true])test(`extension counts new progress only for original entrants (${pg?'PostgreSQL':'SQLite'})`,async t=>{
+ const {c,user,time,store}=await setup(t,pg);await c.configure(actor,partner);const uid=await user();await c.join(uid);
+ time(CHALLENGE.enrollmentEnd);const newcomer=await user();await assert.rejects(c.join(newcomer),{status:409});await c.join(uid);
+ assert.equal((await c.status(uid)).enrollmentClosed,true);assert.equal((await c.status(uid)).phase,'active');
+ assert.equal(new Date(CHALLENGE.end).toISOString(),'2026-12-17T18:30:00.000Z');
+ const record=async(id,days,spins)=>{for(let day=0;day<days;day++){const at=CHALLENGE.enrollmentEnd+day*86400000+1000;await store.db.prepare('INSERT INTO ledger(user_id,event_key,type,points,knowledge,created_at) VALUES(?,?,?,?,0,?)').run(id,`ext-d:${id}:${day}`,'daily',100,at);for(let spin=0;spin<spins;spin++)await store.db.prepare('INSERT INTO ledger(user_id,event_key,type,points,knowledge,created_at) VALUES(?,?,?,?,0,?)').run(id,`ext-s:${id}:${day}:${spin}`,'spin',250,at);}};
+ await record(uid,7,5);for(let i=0;i<5;i++){const friend=await user(uid);if(i<3)await record(friend,3,5);}
+ time(CHALLENGE.end-1);let state=await c.status(uid);assert.equal(state.progress.referrals,5);assert.equal(state.progress.qualified,3);assert.equal(state.requirementsMet,true);assert.equal(state.signup,null);
+ assert.equal((await c.status(newcomer)).requirementsMet,false);
+ time(CHALLENGE.end);const late=await user(uid);await record(late,3,5);state=await c.status(uid);assert.equal(state.progress.referrals,5);assert.equal(state.phase,'ended');assert.equal(state.requirementsMet,true);await assert.rejects(c.join(newcomer),{status:409});
+});
 
 for(const pg of [false,true])test(`interest requires today's daily and all social tasks, persists once without reserving a place (${pg?'PostgreSQL':'SQLite'})`,async t=>{
  const {c,user,time,store}=await setup(t,pg);time(CHALLENGE.start-2*86400000);const uid=await user();
