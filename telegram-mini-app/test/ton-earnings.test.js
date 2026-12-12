@@ -24,7 +24,12 @@ for(const postgres of [false,true])test(`earned TON limits, concurrency and idem
  const results=await Promise.allSettled([service.request(uid,{amount:'2',requestKey:'withdraw-test-123456'}),service.request(uid,{amount:'2',requestKey:'withdraw-test-654321'})]);assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
  let r=results.find(r=>r.status==='fulfilled').value;assert.equal((await service.status(uid)).available,'1');assert.equal(r.payment_comment,'PRUVO APP');
  await service.review({role:'admin'},{id:r.id,decision:'reject',note:'Test rejection'});assert.equal((await service.status(uid)).available,'3');
- r=await service.request(uid,{amount:'0.5',requestKey:'withdraw-next-123456'});const a=await service.review({role:'admin'},{id:r.id,decision:'approve'});assert.equal(a.transaction.messages[0].amount,'500000000');assert.equal((await service.row(uid)).min_lt,'0');
+ r=await service.request(uid,{amount:'0.5',requestKey:'withdraw-next-123456'});
+ service.treasury='0:'+'33'.repeat(32);
+ const a=await service.review({role:'admin'},{id:r.id,decision:'approve'});assert.equal(a.transaction.messages[0].amount,'500000000');assert.equal((await service.row(uid)).min_lt,'0');
+ assert.equal(a.transaction.from,service.treasury);
+ assert.equal((await service.row(uid)).treasury,service.treasury);
+ assert.notEqual(r.treasury,service.treasury);
  await assert.rejects(service.review({role:'admin'},{id:r.id,decision:'approve'}),{status:409});
  qualified=false;assert.equal((await service.status(uid)).available,'2.5'); // settled earnings are not retroactively rewritten
 });

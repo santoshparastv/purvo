@@ -51,7 +51,10 @@ export class TonWithdrawals{
  const recent=await this.w.rpc('getTransactions',{address:row.address,limit:1,archival:true});
  if(!Array.isArray(recent))fail(503,'Cannot establish payment verification baseline. Retry approval later.');
  let lt='0';if(recent.length){try{lt=loadTransaction(Cell.fromBase64(recent[0].data).beginParse()).lt.toString();}catch{fail(503,'Cannot verify latest recipient transaction.');}}
- await this.s.db.prepare('UPDATE ton_withdrawals SET min_lt=? WHERE id=?').run(lt,row.id);
+ if(row.network!==this.w.chain)fail(409,'Withdrawal network does not match the treasury network.');
+ // Bind the sender at approval. Reconciliation keeps using that saved sender.
+ row.treasury=this.treasury;
+ await this.s.db.prepare('UPDATE ton_withdrawals SET min_lt=?,treasury=? WHERE id=?').run(lt,row.treasury,row.id);
  }
  const validUntil=Math.floor(this.s.now()/1000)+300;
  await this.s.db.prepare("UPDATE ton_withdrawals SET status='approved',approved_at=?,valid_until=? WHERE id=?").run(this.s.now(),validUntil,row.id);
