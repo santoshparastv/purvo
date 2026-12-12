@@ -15,7 +15,7 @@ export class EarnedTonWithdrawals extends TonWithdrawals {
   CREATE INDEX IF NOT EXISTS ton_earnings_user ON ton_earnings(user_id,network);`);
  }
  async creditChallenge(uid){
-  if(this.s.now()<CHALLENGE.end)return;
+  if(this.s.now()<CHALLENGE.start)return;
   await this.s.tx(async()=>{
    const event=CHALLENGE.id+':'+uid;
    if(await this.s.db.prepare('SELECT 1 FROM ton_earnings WHERE event_key=?').get(event))return;

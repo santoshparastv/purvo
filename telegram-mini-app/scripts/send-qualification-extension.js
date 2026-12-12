@@ -28,7 +28,7 @@ try{
  const qualified=p=>p.checks>=7&&p.spin_days>=7&&p.referrals>=5&&p.qualified>=3;
  const message=p=>{
   const greeting=`Hi ${displayName(p,'there')}!`,deadline='17 December 2026, 11:59 PM IST (18:29 UTC)';
-  if(qualified(p))return `🎉 Congratulations — you’ve completed your TON Challenge goals!\n\n${greeting}\n\nYour check-ins, spin days and referral requirements are complete. You qualify for the 1 TON challenge reward.\n\nCheck the Mini App for reward processing and withdrawal status after the challenge closes. This message is not a payment confirmation.\n\nGreat work, and thank you for being part of PRUVO!`;
+  if(qualified(p))return `🎉 Congratulations — you’ve completed your TON Challenge goals!\n\n${greeting}\n\nYour check-ins, spin days and referral requirements are complete. You qualify for the 1 TON challenge reward.\n\nCheck the Mini App for reward processing and withdrawal status. This message is not a payment confirmation.\n\nGreat work, and thank you for being part of PRUVO!`;
   const pending=[];
   if(p.referrals<5)pending.push(`👥 Refer ${5-p.referrals} more new friend${5-p.referrals===1?'':'s'} through your referral link (${p.referrals}/5 completed).`);
   if(p.qualified<3)pending.push(`✅ Get ${3-p.qualified} more referred friend${3-p.qualified===1?'':'s'} qualified (${p.qualified}/3 completed). Each needs a completed profile, 3 check-in days and 10 total spins.`);
