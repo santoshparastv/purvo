@@ -7,6 +7,12 @@ import {complete} from './helpers.js';
 import {PGlite} from '@electric-sql/pglite';
 async function setup(t,pg=false){let now=CHALLENGE.start+3600000;const pool=pg?await embeddedPool():null;const store=await Store.open(pg?'postgresql://fixture':':memory:',()=>now,pool?{pool}:{});t.after(async()=>{await store.close();if(pool)await pool.destroy();});const c=new Challenge(store);await c.initialize();let n=0;const user=async(ref=null)=>{const a=await store.telegram({id:String(4000+(++n)),firstName:'Member',replayKey:'challenge-'+n,startParam:''});const uid=await store.authenticate(a.token);await complete(store,uid);if(ref)await store.db.prepare('UPDATE users SET referrer_id=? WHERE id=?').run(ref,uid);return uid;};return {store,c,user,time:v=>now=v};}
 const actor={role:'admin'},partner={title:'Community Partner',url:'https://example.org/signup'};
+for(const pg of [false,true])test(`explicit reward approval qualifies only its registered member without changing progress (${pg?'PostgreSQL':'SQLite'})`,async t=>{
+ const {c,user,store}=await setup(t,pg);await c.configure(actor,partner);const uid=await user(),other=await user();await c.join(uid);await c.join(other);const before=await c.status(uid);
+ await store.db.prepare('INSERT INTO challenge_reward_approvals VALUES(?,?,?,?,?)').run(CHALLENGE.id,uid,1,'Explicit owner approval',CHALLENGE.start+1000);
+ const approved=await c.status(uid);assert.equal(approved.adminApproved,true);assert.equal(approved.requirementsMet,true);assert.equal(approved.status,'Qualified · reward pending');assert.deepEqual(approved.progress,before.progress);assert.equal((await c.status(other)).requirementsMet,false);
+ const unregistered=await user();await store.db.prepare('INSERT INTO challenge_reward_approvals VALUES(?,?,?,?,?)').run(CHALLENGE.id,unregistered,1,'Fixture',CHALLENGE.start+1000);assert.equal((await c.status(unregistered)).requirementsMet,false);
+});
 for(const pg of [false,true])test(`admin can correct task URL after submissions and closure without changing signup records (${pg?'PostgreSQL':'SQLite'})`,async t=>{
  const {c,user,store,time}=await setup(t,pg);await c.configure(actor,partner);
  const first=await user(),second=await user();await c.join(first);
