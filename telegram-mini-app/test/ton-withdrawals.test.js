@@ -11,6 +11,21 @@ async function setup(t){let now=CHALLENGE.end+1000,qualified=true,connected=true
 function receipt(row,{src=row.treasury,dest=row.address,amount=row.amount,comment=row.payment_comment||row.comment,bounced=false,aborted=false,success=true,now=Math.floor(row.created_at/1000)+1,undeployed=false,credit=row.amount,reason='no-state',bounce=false}={}){
  const cell=beginCell().store(storeTransaction({address:BigInt('0x'+Address.parse(dest).hash.toString('hex')),lt:1n,prevTransactionHash:0n,prevTransactionLt:0n,now,outMessagesCount:0,oldStatus:'active',endStatus:undeployed?'uninitialized':'active',inMessage:{info:{type:'internal',ihrDisabled:true,bounce,bounced,src:Address.parse(src),dest:Address.parse(dest),value:{coins:BigInt(amount)},ihrFee:0n,forwardFee:0n,createdLt:0n,createdAt:now},body:beginCell().storeUint(0,32).storeStringTail(comment).endCell()},outMessages:Dictionary.empty(),totalFees:{coins:0n},stateUpdate:{oldHash:Buffer.alloc(32),newHash:Buffer.alloc(32)},description:{type:'generic',creditFirst:true,aborted,destroyed:false,...(undeployed?{creditPhase:{credit:{coins:BigInt(credit)}}}:{}),computePhase:undeployed?{type:'skipped',reason}:{type:'vm',success,messageStateUsed:false,accountActivated:false,gasFees:0n,gasUsed:0n,gasLimit:0n,mode:0,exitCode:success?0:32,vmSteps:0,vmInitStateHash:0n,vmFinalStateHash:0n}}})).endCell();return {data:cell.toBoc().toString('base64')};
 }
+test('only expired, unchanged and synchronized wallet histories allow reopening',async t=>{
+ const f=await setup(t),r=await f.service.request(f.uid);
+ f.service.live=true;
+ const a=await f.service.review(actor,{id:r.id,decision:'approve'});
+ const restore=()=>f.service.review(actor,{id:r.id,decision:'restore'});
+ await assert.rejects(restore(),{status:409});
+ let sync=a.transaction.validUntil,recipientLt='0',senderTime=sync-301;
+ f.time((sync+61)*1000);
+ f.w.rpc=async(method,p)=>method==='getTransactions'?[receipt(r,{now:senderTime,dest:treasury})]:{sync_utime:sync,last_transaction_id:{lt:p.address===treasury?'1':recipientLt}};
+ await assert.rejects(restore(),{status:503});
+ sync+=61;recipientLt='1';await assert.rejects(restore(),{status:409});
+ recipientLt='0';senderTime+=2;await assert.rejects(restore(),{status:409});
+ senderTime-=2;assert.equal((await restore()).status,'pending');
+ await assert.rejects(restore(),{status:409});
+});
 test('constant public memo respects the recipient transaction baseline',async t=>{
  const f=await setup(t),r=await f.service.request(f.uid);
  assert.equal(r.payment_comment,'PRUVO APP');

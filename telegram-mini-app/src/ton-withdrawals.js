@@ -40,7 +40,34 @@ export class TonWithdrawals{
  await this.s.db.prepare('INSERT INTO ton_withdrawals(id,user_id,campaign,network,amount,address,treasury,comment,status,created_at,request_key,payment_comment) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').run(id,uid,CHALLENGE.id,this.w.chain,nano.toString(),wallet.address,this.treasury,comment,'pending',Math.max(this.s.now(),Number(existing?.created_at||0)+1),requestKey||id,'PRUVO APP');return this.s.db.prepare('SELECT * FROM ton_withdrawals WHERE id=?').get(id);
  });}
  async report(actor){admin(actor);this.guard();const pending=await this.s.db.prepare("SELECT * FROM ton_withdrawals WHERE status='approved' LIMIT 20").all();for(const r of pending){try{await this.reconcile(r);}catch(error){if(error.status!==503)throw error;}}return {network:this.w.network,treasury:this.treasury,rows:await this.s.db.prepare('SELECT w.*,u.name FROM ton_withdrawals w JOIN users u ON u.id=w.user_id ORDER BY w.created_at DESC LIMIT 200').all()};}
- async review(actor,{id,decision,note=''}){admin(actor);this.guard();return this.s.tx(async()=>{
+ async restoreExpired(actor,id){
+  admin(actor);this.guard();
+ const row=await this.s.db.prepare('SELECT * FROM ton_withdrawals WHERE id=?').get(String(id));if(!row)fail(404,'Withdrawal not found.');
+  if(!this.live||row.network!==this.w.chain||row.status!=='approved'||!row.valid_until||!row.approved_at||row.min_lt==null||row.tx_hash)fail(409,'This withdrawal cannot be reopened.');
+  const safeAfter=Number(row.valid_until)+60;
+  if(this.s.now()<safeAfter*1000)fail(409,'Wait for the wallet request to expire and the network to sync.');
+  const read=async(method,params)=>{
+   try{return await this.w.rpc(method,params);}catch(error){
+    if(error.status!==503)throw error;
+    await new Promise(resolve=>setTimeout(resolve,1200));
+    return this.w.rpc(method,params);
+   }
+  };
+  const info=await read('getAddressInformation',{address:row.treasury});
+  const recipient=await read('getAddressInformation',{address:row.address});
+  if(!(Number(info?.sync_utime)>=safeAfter&&Number(recipient?.sync_utime)>=safeAfter))fail(503,'Network data is still syncing. Check again shortly.');
+  const last=await read('getTransactions',{address:row.treasury,limit:1,archival:true});
+  let tx;
+  try{tx=loadTransaction(Cell.fromBase64(last[0].data).beginParse());}catch{fail(503,'Cannot verify treasury activity.');}
+  if(tx.lt.toString()!==String(info.last_transaction_id?.lt)||tx.now>=Math.floor(row.approved_at/1000)||String(recipient.last_transaction_id?.lt)!==String(row.min_lt))fail(409,'Wallet activity changed. Check payment and review the transaction history before retrying.');
+  const changed=await this.s.tx(()=>this.s.db.prepare("UPDATE ton_withdrawals SET status='pending',approved_at=NULL,valid_until=NULL,min_lt=NULL,note='Previous signing request expired. No transfer detected.' WHERE id=? AND status='approved' AND approved_at=? AND tx_hash IS NULL").run(row.id,row.approved_at));
+  if(!changed.changes)fail(409,'Withdrawal changed. Refresh the list.');
+  this.checks.delete(row.id);
+  return {status:'pending'};
+ }
+ async review(actor,{id,decision,note=''}){admin(actor);this.guard();
+ if(decision==='restore')return this.restoreExpired(actor,id);
+ return this.s.tx(async()=>{
  const row=await this.s.db.prepare('SELECT * FROM ton_withdrawals WHERE id=?').get(String(id));if(!row)fail(404,'Withdrawal not found.');
  if(row.status!=='pending')fail(409,'This request was already reviewed. Use Check payment to reconcile it.');
  if(decision==='reject'){if(typeof note!=='string'||note.trim().length<5||note.length>500)fail(400,'Add a rejection reason (5–500 characters).');await this.s.db.prepare("UPDATE ton_withdrawals SET status='rejected',note=? WHERE id=?").run(note.trim(),row.id);return {status:'rejected'};}
