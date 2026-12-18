@@ -5,7 +5,6 @@ export const staticFiles=new Map([
  ['/', ['public/index.html','text/html']],['/admin',['public/portal.html','text/html']],['/brands',['public/portal.html','text/html']],['/privacy',['public/privacy.html','text/html']],
  ...['app','portal','market-ui','wallet','bounty','rewarded-ad','spin-ad','privacy','username'].map(name=>['/'+name+'.js',['public/'+name+'.js','text/javascript']]),
  ...['styles','portal'].map(name=>['/'+name+'.css',['public/'+name+'.css','text/css']]),
- ['/pruvo-closed.jpg',['public/pruvo-closed.jpg','image/jpeg']],
  ['/favicon.svg',['public/favicon.svg','image/svg+xml']],['/pruvo-home-symbol.png',['public/pruvo-home-symbol.png','image/png']],['/pruvo-invite-logo.jpg',['public/pruvo-invite-logo.jpg','image/jpeg']],['/wallet-icon.png',['public/wallet-icon.png','image/png']],
  ['/vendor/tonconnect-ui.min.js',['node_modules/@tonconnect/ui/dist/tonconnect-ui.min.js','text/javascript']]
 ]);
