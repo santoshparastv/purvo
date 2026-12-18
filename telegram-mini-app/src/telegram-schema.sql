@@ -4,3 +4,13 @@ CREATE TABLE IF NOT EXISTS telegram_updates (
   retry_at BIGINT NOT NULL,
   completed_at BIGINT NOT NULL DEFAULT 0
 );
+
+CREATE TABLE IF NOT EXISTS telegram_poll_totals (
+ poll_id TEXT PRIMARY KEY, update_id BIGINT NOT NULL, updated_at BIGINT NOT NULL,
+ question TEXT NOT NULL, options_json TEXT NOT NULL, total_voters INTEGER NOT NULL, closed INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS telegram_campaign_messages (
+ campaign TEXT NOT NULL, telegram_id TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL,
+ created_at BIGINT NOT NULL, message_id BIGINT, poll_id TEXT, photo_id TEXT, error_code INTEGER,
+ PRIMARY KEY(campaign,telegram_id,kind)
+);

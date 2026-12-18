@@ -75,8 +75,8 @@ async function openPostgres(url,providedPool){
         const result=await execute('SELECT MAX(version) AS version FROM schema_version');
         const version=Number(result.rows[0].version);
         if(![6,7,8,9,10,11,12,13,14,15,16,17,18,19,20].includes(version))throw Error('Unsupported PostgreSQL schema version.');
+        await db.exec(await readFile(new URL('./telegram-schema.sql',import.meta.url),'utf8'));
         if(version===6){
-          await db.exec(await readFile(new URL('./telegram-schema.sql',import.meta.url),'utf8'));
           await execute('UPDATE schema_version SET version=7 WHERE version=6');
         }
         if(version<8){

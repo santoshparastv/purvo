@@ -16,6 +16,19 @@ export function verifyWebhook(secret, botToken) {
 
 export async function handleTelegramUpdate(update, {store, botToken, botUsername, origin, fetcher = fetch}) {
   if (!Number.isSafeInteger(update.update_id) || update.update_id < 0) throw new HttpError(400, 'Invalid update.');
+  // Telegram publishes full anonymous totals. Never add snapshots together.
+  if (update.poll) {
+    const p=update.poll;
+    if (!p.is_anonymous || !p.id || !Array.isArray(p.options) || !Number.isSafeInteger(p.total_voter_count)) return;
+    const options=p.options.map(o=>({text:o.text,votes:o.voter_count}));
+    await store.db.prepare(`INSERT INTO telegram_poll_totals(poll_id,update_id,updated_at,question,options_json,total_voters,closed)
+      VALUES(?,?,?,?,?,?,?) ON CONFLICT(poll_id) DO UPDATE SET
+      update_id=excluded.update_id, updated_at=excluded.updated_at, question=excluded.question,
+      options_json=excluded.options_json,total_voters=excluded.total_voters,closed=excluded.closed
+      WHERE excluded.update_id>telegram_poll_totals.update_id OR excluded.updated_at>telegram_poll_totals.updated_at+604800000`)
+      .run(String(p.id),update.update_id,store.now(),p.question,JSON.stringify(options),p.total_voter_count,p.is_closed?1:0);
+    return;
+  }
   const message = update.message;
   if(message?.write_access_allowed&&message.chat?.type==='private'&&Number.isSafeInteger(message.chat.id)&&message.chat.id>0&&message.from?.id===message.chat.id&&!message.from?.is_bot){
     await rememberTelegramDelivery(store,message.chat.id);

@@ -41,7 +41,7 @@ if(action==='--webhook'){
   if(!response.ok)throw Error('Application health check failed.');
   const current=await api('getWebhookInfo');
   if(current.url && current.url!==origin+'/api/telegram/webhook')throw Error('A different webhook is configured; review it before replacing.');
-  await api('setWebhook',{url:origin+'/api/telegram/webhook',secret_token:webhookSecret(token),allowed_updates:['message'],max_connections:10,drop_pending_updates:false});
+  await api('setWebhook',{url:origin+'/api/telegram/webhook',secret_token:webhookSecret(token),allowed_updates:['message','poll'],max_connections:10,drop_pending_updates:false});
   await api('setMyCommands',{commands:botBrand.commands});
   await api('setChatMenuButton',{menu_button:{type:'web_app',text:'Open PRUVO',web_app:{url:origin}}});
 }

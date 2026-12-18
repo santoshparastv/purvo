@@ -75,3 +75,11 @@ test('webhook HTTP route authenticates without browser cookies or Origin',async 
   assert.equal((await send('/api/daily',webhookSecret(token),{})).status,403);
   assert.equal(calls,1);
 });
+
+test('anonymous poll totals replace older votes and ignore repeated or delayed updates',async t=>{
+ const {store,handle}=await fixture(t);
+ const vote=(id,n)=>handle({update_id:id,poll:{id:'p',is_anonymous:true,question:'Next?',total_voter_count:1,options:[{text:'A',voter_count:n},{text:'B',voter_count:1-n}]}});
+ await vote(10,1);await vote(11,0);await vote(11,0);await vote(10,1);
+ const row=await store.db.prepare('SELECT * FROM telegram_poll_totals WHERE poll_id=?').get('p');
+ assert.equal(row.total_voters,1);assert.deepEqual(JSON.parse(row.options_json).map(o=>o.votes),[0,1]);
+});
