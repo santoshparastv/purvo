@@ -67,3 +67,30 @@ async function embeddedPool(){
   const connect=async()=>{const prior=tail;let release;tail=new Promise(r=>release=r);await prior;return {query,release};};
   return {connect,query:async(...args)=>{const c=await connect();try{return await c.query(...args);}finally{c.release();}},end:async()=>{},destroy:()=>engine.close()};
 }
+
+test('Christmas editor persists UTC settings, enforces permissions, budget, odds and participant protections',async t=>{
+ const s=await Store.open(':memory:',()=>start);
+ t.after(()=>s.close());
+ const c=new Christmas(s,{live:true,config:'2000,190'});
+ await c.initialize();
+ const {settings,revision,tasks}=await c.admin(admin);
+ const save=(patch,rev=revision)=>c.admin(admin,{settings:{...settings,...patch},url:'https://example.org/signup',revision:rev});
+ await assert.rejects(c.admin({role:'brand'},{settings,revision}),/Admin/);
+ await assert.rejects(save({days:2}),/budget/);
+ await assert.rejects(save({odds:{...settings.odds,cycle:[[1,20],[2,30],[3,40]]}}),/100%/);
+ await assert.rejects(save({end:start}),/UTC/);
+ const result=await save({title:'New challenge',notice:'Test update',spins:3,registration:false,featured:tasks[1].id});
+ await assert.rejects(save({}),/Refresh/);
+ const {token}=await s.telegram({id:'80009',firstName:'Editor',replayKey:'winter-edited',startParam:''});
+ const uid=await s.authenticate(token);
+ await complete(s,uid);
+ await assert.rejects(c.run(uid,'join'),/paused/);
+ await save({...result.settings,registration:true},result.revision);
+ const state=await c.run(uid,'join');
+ assert.equal(state.title,'New challenge');assert.equal(state.spins,3);
+ assert.equal(state.task.id,tasks[1].id);assert.equal(state.url,'https://example.org/signup');
+ assert.equal(state.notice,'Test update');assert(!('budget' in state));
+ await assert.rejects(save({spins:4},2),/Participants/);
+ await save({...result.settings,notice:'Updated after joining'},2);
+ assert.equal((await c.run(uid)).notice,'Updated after joining');
+});

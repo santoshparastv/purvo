@@ -95,3 +95,43 @@ button.winter-row{display:flex;width:100%;align-items:center;text-align:left;gap
 #winter-code input{display:block;width:100%;padding:13px;margin:8px 0 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface-soft);color:var(--ink);font-size:16px}
 .winter-prize{text-align:center}.winter-prize img{width:55%}
 @media(prefers-reduced-motion:no-preference){.winter-prize img{animation:unbox .75s ease-out}@keyframes unbox{from{transform:perspective(500px) rotateY(-110deg) scale(.4)}70%{transform:perspective(500px) rotateY(18deg) scale(1.08)}}}
+
+/* Keep text paired with the theme surface, including the older task and wallet cards. */
+:root{--readable:#c7cec8;--action-text:#e0f6be}
+:root[data-theme=light]{--readable:#4b5948;--action-text:#385912}
+:root .app :is(.footnote,.kicker,.muted,.rank-order,.badge-count,.task-copy small,.task-end small,.task-group-label,.task-group-label small,.task-soon-row,.task-soon-row small,.invite-card>p,.hero-meta,.challenge-step p),
+:root #tasks .task-progress-card :is(.stat-strip>span,p),
+:root #tasks :is(#task-daily-claim,#task-daily-spin) small,
+:root #home .balance-vault :is(.balance-label,.info),
+:root #wallet .wallet-tpru :is(small,p){color:var(--readable)}
+:root #home .profile>span:nth-child(2),:root #wallet .wallet-tpru h2,
+:root #tasks #task-daily-spin,:root #tasks #task-daily-spin strong,
+:root #tasks :is(#task-daily-claim,#task-daily-spin) .task-icon{color:var(--ink)}
+:root #tasks .task-segments button:not(.active){color:var(--readable)}
+:root #tasks .task-progress-card>p,:root .app .task-end small,:root .app .task-group-label small{font-size:11px}
+:root #tasks .task-copy small,:root #tasks :is(#task-daily-claim,#task-daily-spin) small{font-size:12px}
+:root #home .balance-vault .vault-wallet{font-size:13px;color:var(--ink)}
+:root #home .balance-vault .balance-label{font-size:11px}
+:root #home .balance-vault .info{border-color:var(--dim)}
+:root[data-theme=light] #home .balance-vault{background:linear-gradient(110deg,#f4f8ed,#dce7cf);color:var(--ink);border-color:var(--line);box-shadow:var(--card-depth)}
+:root[data-theme=light] #home .balance-vault :is(#balance,.balance-caption,.balance-caption>span){color:var(--ink);text-shadow:none}
+:root[data-theme=light] #home .home-spin-prompt{background:var(--surface);border-color:var(--line)}
+:root[data-theme=light] #home .home-spin-prompt :is(small,strong,span,b){color:var(--ink)}
+:root[data-theme=light] .app :is(.section-label button,.roadmap-entry>b,.market-empty>span,.bounty-symbol,.wallet-empty>span,.champion-place,#badges .badge-edition b,#team-refresh,#bounty-refresh,#team-ping-all){color:var(--action-text)}
+:root[data-theme=light] #leaderboard .rank-champion .champion-place{color:#473919;text-shadow:none}
+:root[data-theme=light] #tasks :is(.task-soon-row,.task-soon-row small,.task-icon){border-color:var(--line)}
+:root #wallet .wallet-empty button:disabled,:root #frens #team-ping-all:disabled{opacity:1;color:var(--readable);background:var(--surface-soft);border:1px dashed var(--dim);box-shadow:none;cursor:not-allowed}
+:root #wallet .wallet-tpru{background:var(--surface);border-color:var(--line)}
+:root .app #tasks :is(.kicker,.task-group-label,.task-group-label span,.social-task .task-copy small,.task-soon-row,.task-soon-row small),
+:root .app #home .hero-meta>span,:root .app #challenge .challenge-step p{color:var(--readable)}
+:root .app #tasks .task-group-label span{font-size:11px}
+.snow-banner strong,#christmas h1,.winter-row span,.winter-notice,#sheet-content h2{overflow-wrap:anywhere}
+.winter-notice{padding:14px;background:var(--surface);border:1px solid var(--line);color:var(--ink);border-radius:14px;white-space:pre-line}
+:root #sheet :is(.withdraw-amount-box,.withdraw-summary,.withdraw-destination){color:var(--ink);background:var(--surface-soft);border-color:var(--line)}
+:root #sheet :is(.withdraw-meta label,.withdraw-meta small,.send-ton-sheet label,.withdraw-destination span,.withdraw-summary span,.sheet-toolbar button){color:var(--readable)}
+:root #sheet .withdraw-summary>div:last-child strong{color:var(--action-text)}
+:root #sheet :is(.send-ton-sheet input,#ton-amount,.withdraw-presets button){background:var(--surface);border-color:var(--dim);color:var(--ink)}
+:root #sheet input::placeholder{color:var(--readable);opacity:1}
+:root[data-theme=light] #sheet :is(#send-error,#ton-amount-error,.form-feedback,#winter-error){color:#97251f}
+:root #wallet :is(.wallet-section-title small,.wallet-section-title a,.ton-status-refresh,.toncoin-caption){color:var(--readable)}
+:root #sheet .ton-network{background:var(--surface-soft);border-color:var(--line);color:var(--ink)}

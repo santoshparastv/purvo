@@ -206,27 +206,83 @@ async function broadcastPanel(){
  }catch(error){if(panel.isConnected)panel.innerHTML=`<p role="alert">${esc(error.message)}</p>`;}
 }
 
-async function winterReviews(panel){
- const host=document.createElement('section');panel.prepend(host);
+async function christmasPanel(){
+ const panel=$('#panel');
+ panel.innerHTML='<p>Loading Christmas…</p>';
  try{
-  const {rows,url}=await api('christmas');
-  if(!host.isConnected)return;
-  host.innerHTML=`<h2>Christmas Challenge</h2><article class="card">
-   <form><label>Partner signup link<input type="url" name="url" value="${esc(url)}" placeholder="https://"></label><button>Save link</button></form>
-   <h3>Invite codes · ${rows.length} under review</h3>
-   <p>Verify signup and KYC with the partner before approval. Approval issues one bonus box.</p>
-   ${rows.map((r,i)=>`<div class="card"><strong>@${esc(r.username)}</strong> · <code>${esc(r.original_code)}</code>
-    <p>${new Date(r.submitted).toUTCString()}</p><button data-row="${i}" value="approved">Approve</button> <button data-row="${i}" value="rejected">Reject</button></div>`).join('')}</article>`;
-  host.querySelector('form').onsubmit=e=>{
-   e.preventDefault();const f=e.currentTarget;
-   action(f.querySelector('button'),async()=>{await api('christmas',formData(f));await challengePanel();});
+  const {rows,history,joined,boxes,url,settings:s,revision,tasks}=await api('christmas');
+  if(!panel.isConnected||section!=='christmas')return;
+  const locked=joined?'disabled':'';
+  const date=t=>new Date(t).toISOString().slice(0,10);
+  const toggle=(key,label,lock='')=>`<label>${label}<select name="${key}" ${lock}><option value="yes" ${s[key]?'selected':''}>Enabled</option><option value="no" ${s[key]?'':'selected'}>Disabled</option></select></label>`;
+  const labels={cycle:'Streak box · TON',bonus:'Partner box · TON',friend:'Referral box · tPRU'};
+  const amounts=Object.entries(s.odds).map(([kind,tiers])=>`<h3>${labels[kind]}</h3>
+   ${tiers.map(([n,p],i)=>`<div class="grid">
+    <label>Amount ${i+1}<input required type="number" min="${kind==='friend'?1:'0.000000001'}" step="${kind==='friend'?1:'0.000000001'}" name="${kind}${i}n" value="${n}" ${locked}></label>
+    <label>Chance (%)<input required type="number" min="0.1" max="100" step="0.1" name="${kind}${i}p" value="${p}" ${locked}></label>
+   </div>`).join('')}`).join('');
+  panel.innerHTML=`<h2>Christmas Challenge</h2>
+   ${adminStats([['Registered',joined],['Under review',rows.length],['Boxes issued',boxes.reduce((n,b)=>n+b.issued,0)],['Opened',boxes.reduce((n,b)=>n+b.opened,0)]])}
+   <form id="winter-settings">
+    <article class="card"><h3>Campaign</h3>
+     <div class="grid"><label>Challenge title<input name="title" required maxlength="46" value="${esc(s.title)}"></label>${toggle('registration','New registrations')}</div>
+     <label>Announcement on the challenge page<textarea name="notice" maxlength="240" placeholder="Optional update for participants">${esc(s.notice)}</textarea></label>
+     <div class="grid"><label>Start date · 00:00 UTC<input name="start" type="date" value="${date(s.start)}" required ${locked}></label>
+     <label>Last day · through 23:59 UTC<input name="end" type="date" value="${date(s.end-1)}" required ${joined?'min="'+date(s.end-1)+'"':''}></label></div>
+     <p>${joined?'Participants have joined. Streak rules, reward tables and the start date are locked. You can extend the deadline within the available budget.':'Rules and prizes lock when the first participant joins.'}</p>
+    </article>
+    <article class="card"><h3>Daily goals</h3><p>One check-in and one social task per UTC day. Any completed social task counts.</p>
+     <div class="grid"><label>Consecutive days<input required name="days" type="number" min="1" max="7" value="${s.days}" ${locked}></label>
+     <label>Spins per day<input required name="spins" type="number" min="1" max="5" value="${s.spins}" ${locked}></label>
+     ${toggle('repeat','Repeat cycles',locked)}${toggle('referrals','Referral boxes',locked)}</div>
+     <label>Featured social task<select name="featured"><option value="">Rotate active tasks daily</option>${tasks.map(t=>`<option value="${esc(t.id)}" ${s.featured===t.id?'selected':''}>${esc(t.title)}</option>`).join('')}</select></label>
+    </article>
+    <article class="card"><h3>Partner verification</h3>
+     <label>Box title<input name="bonusTitle" required maxlength="48" value="${esc(s.bonusTitle)}"></label>
+     <label>Partner signup link<input type="url" name="url" value="${esc(url)}" placeholder="https://"></label>
+     <p>Leave blank to disable new invite-code submissions. Existing reviews remain available.</p>
+     <label>Instructions for participants<textarea name="instructions" required maxlength="400">${esc(s.instructions)}</textarea></label>
+    </article>
+    <details class="card"><summary>Reward amounts and chances</summary>
+     <p>Enter amounts in increasing order. Chances must total 100% per box. Changes are checked against the private reward budget.</p>${amounts}
+    </details>
+    <button type="submit">Save Christmas settings</button>
+   </form>
+   <article class="card"><h3>Invite codes · ${rows.length} under review</h3>
+    <p>Verify signup and KYC before approval. Approval issues one bonus box.</p>
+    ${rows.map((r,i)=>`<div class="card"><strong>@${esc(r.username)}</strong> · <code>${esc(r.original_code)}</code>
+     <p>${new Date(r.submitted).toUTCString()}</p><button data-row="${i}" value="approved">Approve</button> <button data-row="${i}" value="rejected">Reject</button></div>`).join('')}
+   </article>
+   ${reportTable('Latest review per participant',history.map(r=>({...r,reviewed:new Date(r.reviewed).toUTCString()})),[['username','Username'],['review','Decision'],['reviewed','Reviewed UTC']])}`;
+  const form=$('#winter-settings');
+  let dirty=false;
+  form.addEventListener('input',()=>{dirty=true;});
+  form.addEventListener('invalid',()=>{form.querySelector('details').open=true;},true);
+  form.onsubmit=e=>{
+   e.preventDefault();
+   const val=k=>form.elements.namedItem(k).value;
+   const settings={...s};
+   for(const key of ['title','notice','bonusTitle','instructions','featured'])settings[key]=val(key);
+   for(const key of ['registration','repeat','referrals'])settings[key]=val(key)==='yes';
+   for(const key of ['days','spins'])settings[key]=Number(val(key));
+   settings.start=Date.parse(val('start')+'T00:00:00Z');
+   settings.end=Date.parse(val('end')+'T00:00:00Z')+86400000;
+   settings.odds=Object.fromEntries(Object.entries(s.odds).map(([k,tiers])=>[k,tiers.map((_,i)=>[Number(val(k+i+'n')),Number(val(k+i+'p'))])]));
+   action(form.querySelector('button'),async()=>{
+    await api('christmas',{settings,revision,url:val('url')});
+    if(panel.isConnected)await christmasPanel();
+   });
   };
-  for(const b of host.querySelectorAll('[data-row]'))b.onclick=()=>{
+  for(const b of panel.querySelectorAll('[data-row]'))b.onclick=()=>{
+   if(dirty){status('Save Christmas settings before reviewing codes.');return;}
    const {uid,submitted,username}=rows[b.dataset.row];
    if(b.value==='approved'&&!confirm('Confirm verified signup and KYC for @'+username+' and award the bonus box?'))return;
-   action(b,async()=>{await api('christmas',{uid,submitted,review:b.value});await challengePanel();});
+   action(b,async()=>{
+    await api('christmas',{uid,submitted,review:b.value});
+    if(panel.isConnected)await christmasPanel();
+   });
   };
- }catch(e){host.textContent='Christmas reviews · '+e.message;}
+ }catch(e){if(panel.isConnected)panel.textContent='Christmas · '+e.message;}
 }
 
 async function challengePanel(page=1,submissionsPage=1){
@@ -234,7 +290,6 @@ async function challengePanel(page=1,submissionsPage=1){
  try{const c=await api('challenge?'+new URLSearchParams({page,submissionsPage}));if(!panel.isConnected||section!=='challenge')return;
  panel.innerHTML=`<h2>Pruvo Challenge</h2><article class="card"><p>30 November 2026, 00:00 UTC – 10 December 2026, 18:30 UTC · 1 TON per participant · 10,000 places</p><p>Withdrawals require Admin approval, treasury wallet signing and on-chain confirmation. Track actual payment status in TON withdrawals.</p><p>Requirements: 7 check-in days, 7 days with 5 spins, 5 referrals and 3 qualified friends. Each qualified friend needs 3 check-in days, 10 spins and verified Partner signup.</p></article><form id="challenge-partner-settings" class="card"><h3>Partner signup task</h3><p>Admin can update the task name and HTTPS link even after submissions begin. Existing signup reviews and qualification records stay unchanged. Verify signup against the Partner’s actual registration records; a code submission is not proof.</p>${field('title','Partner name','text',c.partner?.title||'')}${field('url','Partner signup URL','url',c.partner?.url||'')}<button>Save task changes</button></form><h3>Signup verification · ${c.submissionCount} submissions</h3><div class="section-head"><button id="submissions-prev" ${c.submissionPage<=1?'disabled':''}>Previous reviews</button><span>Page ${c.submissionPage} / ${c.submissionPages}</span><button id="submissions-next" ${c.submissionPage>=c.submissionPages?'disabled':''}>Next reviews</button></div>${c.submissions.map(r=>`<article class="card"><h3>${esc(memberName(r))}</h3><p>Code: ${esc(r.code)} · ${esc(r.status)}</p>${r.status==='pending'?`<form data-challenge-review="${esc(r.user_id)}"><label>Result<select name="status"><option value="verified">Verified signup</option><option value="rejected">Rejected</option></select></label>${field('note','Evidence reference / review reason')}<button>Save verification</button></form>`:''}</article>`).join('')||'<p>No Partner codes submitted yet.</p>'}<h3>Joined participants · ${c.participantCount}</h3><section class="card" id="challenge-participants"><p>Actual challenge enrollment · Times in UTC</p>${c.participants.map(u=>`<article><h4>${esc(memberName(u))}</h4><button data-participant="${esc(u.user_id)}">View progress ↗</button><p>User ID: ${esc(u.user_id)}<br>Joined: ${auditDate(u.joined_at)}<br>Partner signup: ${esc(u.partner_status||'Not submitted')}</p></article>`).join('')||'<p>No participants have joined yet.</p>'}<p>Page ${c.participantPage} of ${c.participantPages}</p><button id="challenge-prev" ${c.participantPage<=1?'disabled':''}>Previous</button> <button id="challenge-next" ${c.participantPage>=c.participantPages?'disabled':''}>Next</button></section><h3>Registered interest · ${c.interestCount}</h3><details class="card"><summary>Latest registrations</summary>${c.interestedUsers.map(u=>`<p>${esc(memberName(u))} · ${auditDate(u.created_at)}</p>`).join('')||'<p>No registrations yet.</p>'}</details>`;
  panel.querySelectorAll('[data-participant]').forEach(b=>b.onclick=()=>challengeMember(b.dataset.participant));
- winterReviews(panel);
  $('#submissions-prev').onclick=()=>challengePanel(c.participantPage,c.submissionPage-1);
  $('#submissions-next').onclick=()=>challengePanel(c.participantPage,c.submissionPage+1);
  $('#challenge-prev').onclick=()=>challengePanel(c.participantPage-1,c.submissionPage);
@@ -244,7 +299,7 @@ async function challengePanel(page=1,submissionsPage=1){
  }catch(e){if(panel.isConnected)panel.textContent=e.message;}
 }
 
-const adminSections=[['overview','Overview','01'],['analytics','Reports & exports','02'],['users','Users & activity','03'],['social-tasks','Social tasks','04'],['campaigns','Partner campaigns','05'],['challenge','TON challenge','06'],['reward-settings','Reward rules','07'],['rewards','Redemptions','08'],['ton-withdrawals','TON withdrawals','09'],['brands','Brand access','10'],['delivery','Delivery & health','11'],['broadcast','Broadcasts','12'],['reminders','Reminders','13'],['audit','Admin audit','14'],['security','Security','15']];
+const adminSections=[['overview','Overview','01'],['analytics','Reports & exports','02'],['users','Users & activity','03'],['social-tasks','Social tasks','04'],['campaigns','Partner campaigns','05'],['challenge','TON challenge','06'],['christmas','Christmas','06B'],['reward-settings','Reward rules','07'],['rewards','Redemptions','08'],['ton-withdrawals','TON withdrawals','09'],['brands','Brand access','10'],['delivery','Delivery & health','11'],['broadcast','Broadcasts','12'],['reminders','Reminders','13'],['audit','Admin audit','14'],['security','Security','15']];
 function openAdminSection(next){section=next;render();}
 function renderAdminShell(){
  const current=adminSections.find(x=>x[0]===section)||adminSections[0];
@@ -252,7 +307,7 @@ function renderAdminShell(){
  $('#refresh').onclick=()=>refresh().catch(e=>status(e.message));
  document.querySelectorAll('[data-section]').forEach(b=>b.onclick=()=>openAdminSection(b.dataset.section));
  if(['overview','delivery'].includes(section))operationsPanel();
- else if(section==='ton-withdrawals')tonWithdrawalsPanel();else if(section==='social-tasks')socialTasksPanel();else if(section==='reminders')remindersPanel();else if(section==='challenge')challengePanel();else if(section==='users')userList();else if(section==='broadcast')broadcastPanel();else if(section==='analytics')analyticsPanel();else if(section==='campaigns')campaigns(true);else if(section==='reward-settings')earningSettings();else if(section==='rewards')rewards();else if(section==='brands')brands();else if(section==='audit')adminAuditPanel();else if(section==='security')adminPasswordPanel();
+ else if(section==='ton-withdrawals')tonWithdrawalsPanel();else if(section==='social-tasks')socialTasksPanel();else if(section==='reminders')remindersPanel();else if(section==='christmas')christmasPanel();else if(section==='challenge')challengePanel();else if(section==='users')userList();else if(section==='broadcast')broadcastPanel();else if(section==='analytics')analyticsPanel();else if(section==='campaigns')campaigns(true);else if(section==='reward-settings')earningSettings();else if(section==='rewards')rewards();else if(section==='brands')brands();else if(section==='audit')adminAuditPanel();else if(section==='security')adminPasswordPanel();
 }
 function reportTable(title,rows,columns){return `<article class="card"><h2>${esc(title)}</h2><div class="report-table"><table><thead><tr>${columns.map(([k,label])=>`<th>${esc(label)}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${columns.map(([key])=>`<td>${esc(row[key]??'—')}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="${columns.length}">No recorded activity.</td></tr>`}</tbody></table></div></article>`;}
 const adminNumber=value=>Number(value||0).toLocaleString('en-US');

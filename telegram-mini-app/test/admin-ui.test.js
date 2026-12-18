@@ -71,3 +71,28 @@ test('operations overview renders recorded counts and keeps delivery controls se
  assert.equal(d.querySelector('[data-section=engagement]'),null);assert.equal(d.querySelector('[data-section=referrals]'),null);assert.ok(d.querySelector('[data-section=analytics]'));
  d.querySelector('[data-section=delivery]').click();await flush();assert.match(d.querySelector('#panel').textContent,/Separate from preference/);assert.ok(d.querySelector('#operations-export'));
 });
+
+test('Christmas section saves campaign dates, instructions and reward tables without changing the previous challenge',async t=>{
+ const {Christmas}=await import('../src/christmas.js');
+ const {Store}=await import('../src/store.js');
+ const store=await Store.open(':memory:',Date.now);
+ const campaign=new Christmas(store,{preview:true});
+ await campaign.initialize();
+ const dom=new JSDOM(await readFile(new URL('../public/portal.html',import.meta.url),'utf8'),{url:'https://pruvo.example/admin',runScripts:'outside-only'});
+ t.after(async()=>{dom.window.close();await store.close();});
+ const doc=dom.window.document;
+ const actor={role:'admin'};
+ dom.window.fetch=async(url,options)=>({ok:url.endsWith('/dashboard')||url.endsWith('/christmas'),json:async()=>url.endsWith('/christmas')?campaign.admin(actor,options.body&&JSON.parse(options.body)):{role:'admin',campaigns:[]}});
+ dom.window.eval(await readFile(new URL('../public/portal.js',import.meta.url),'utf8'));
+ const flush=()=>new Promise(r=>setTimeout(r,20));
+ await flush();
+ doc.querySelector('[data-section="christmas"]').click();await flush();
+ const f=doc.querySelector('#winter-settings');
+ assert(f);assert.equal(f.elements.end.value,'2026-12-31');
+ f.elements.url.value='https://example.org/signup';
+ f.elements.namedItem('title').value='Holiday Challenge';
+ f.requestSubmit();await flush();
+ const saved=await campaign.admin(actor);
+ assert.equal(saved.settings.title,'Holiday Challenge');assert.equal(saved.url,'https://example.org/signup');
+ assert.equal(saved.settings.end,Date.UTC(2027,0,1));assert.equal(saved.revision,1);
+});
