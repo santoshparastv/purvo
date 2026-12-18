@@ -24,7 +24,8 @@ test('closed challenge hides promotion and keeps only qualified wallet access',t
  for(const joined of [false,true])for(const requirementsMet of joined?[false,true]:[false]){
   c.renderChallenge({phase:'ended',joined,requirementsMet});
   assert.ok(c.$('.challenge-home').hidden);
-  assert.match(c.$('#challenge-content').textContent,/Challenge closed/);
+  assert.match(c.$('#challenge-content').textContent,/Challenge closed.*All rewards have been distributed/);
+  assert.equal(c.$('#challenge-content img').src,'/pruvo-closed.jpg');
   assert.equal(c.$('#challenge-content form, #challenge-join, [data-challenge-route]'),null);
   assert.equal(!!c.$('#challenge-wallet'),requirementsMet);
  }

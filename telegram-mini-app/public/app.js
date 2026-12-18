@@ -599,7 +599,7 @@ function renderChallenge(c){
  updateInterestHome({...c.interest,phase:c.phase,joined:c.joined,enrollmentClosed:c.enrollmentClosed});
  if(c.phase==='ended'){
   const result=c.requirementsMet?'You qualified for 1 TON. Check your reward and withdrawal status in Wallet.':c.joined?'You didn’t qualify for this challenge. Thanks for taking part.':'Registration and qualification have closed.';
-  $('#challenge-content').innerHTML='<article class="challenge-step"><span class="kicker">ENDED · 17 DEC 2026</span><h2>Challenge closed</h2><p>'+result+'</p>'+(c.requirementsMet?'<button class="primary" id="challenge-wallet">Open Wallet</button>':'')+'</article>';
+  $('#challenge-content').innerHTML='<article class="challenge-step"><img src="/pruvo-closed.jpg" alt="Gold TON trophy" width="1536" height="1024" style="width:100%;height:auto;border-radius:14px;margin-bottom:16px"><span class="kicker">ENDED · 17 DEC 2026</span><h2>Challenge closed</h2><p><strong>All rewards have been distributed!</strong> Each of our 4 winners received 1 TON.</p><p>Thanks to all 71 participants. Stay active on PRUVO. More is coming soon!</p><h3>Your result</h3><p>'+result+'</p>'+(c.requirementsMet?'<button class="primary" id="challenge-wallet">Open Wallet</button>':'')+'</article>';
   if(c.requirementsMet)$('#challenge-wallet').onclick=()=>tab('wallet');
   return;
  }
