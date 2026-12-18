@@ -1,3 +1,4 @@
+import {rememberSent} from './telegram-expiry.js';
 import {isChallengeReminder,challengeReminder} from './challenge-reminders.js';
 import {notificationName} from './notification-name.js';
 import {isProgressReminder,refreshProgressReminder} from './progress-reminders.js';
@@ -96,7 +97,7 @@ export async function flushNotifications({store,botToken,origin,fetcher=fetch,li
     let result;
     try{const r=await fetcher(`https://api.telegram.org/bot${botToken}/sendMessage`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(2500)});result=await r.json();}
     catch{continue;}
-    if(result.ok){await store.db.prepare("UPDATE telegram_outbox SET status='sent',body=? WHERE event_key=? AND owner=?").run(item.body,item.event_key,owner);}
+    if(result.ok){await rememberSent(store,item.telegram_id,result.result);await store.db.prepare("UPDATE telegram_outbox SET status='sent',body=? WHERE event_key=? AND owner=?").run(item.body,item.event_key,owner);}
     else if(result.error_code===403||(result.error_code===400&&/chat not found/i.test(result.description||''))){await markDeliveryUnavailable(store,item.telegram_id,result.error_code===403?'Telegram blocked delivery':'Telegram chat not found');}
     else if(result.error_code===400){await store.db.prepare("UPDATE telegram_outbox SET status='cancelled' WHERE event_key=? AND owner=?").run(item.event_key,owner);}
     else{

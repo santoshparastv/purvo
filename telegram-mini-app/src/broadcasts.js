@@ -1,3 +1,4 @@
+import {rememberSent} from './telegram-expiry.js';
 import {markDeliveryUnavailable} from './notifications.js';
 import {HttpError} from './auth.js';
 
@@ -135,7 +136,7 @@ export class Broadcasts {
  const response=await fetcher(`https://api.telegram.org/bot${botToken}/${method}`,{method:'POST',...request,signal:AbortSignal.timeout(photo?15000:5000)});
  const result=await response.json();
  if(result.ok!==true)await recordError(result.error_code||response.status||'telegram',result.description||'Telegram rejected the request without an error description.');
- if(result.ok){await update('sent');const fileId=result.result?.photo?.at(-1)?.file_id;if(photo&&typeof fileId==='string')await this.db.prepare('UPDATE broadcast_photos SET file_id=? WHERE broadcast_id=?').run(fileId,item.broadcast_id).catch(()=>{});}
+ if(result.ok){await rememberSent(this.store,item.telegram_id,result.result);await update('sent');const fileId=result.result?.photo?.at(-1)?.file_id;if(photo&&typeof fileId==='string')await this.db.prepare('UPDATE broadcast_photos SET file_id=? WHERE broadcast_id=?').run(fileId,item.broadcast_id).catch(()=>{});}
  else if(result.error_code===403){await update('skipped');await markDeliveryUnavailable(this.store,item.telegram_id);}
  else if(result.error_code===429){const seconds=Number.isSafeInteger(result.parameters?.retry_after)?Math.max(1,result.parameters.retry_after):60;await update('pending',this.store.now()+seconds*1000);break;}
  else if(result.error_code===400)await update('failed');

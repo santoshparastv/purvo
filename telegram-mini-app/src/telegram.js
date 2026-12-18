@@ -1,3 +1,4 @@
+import {rememberSent} from './telegram-expiry.js';
 import {createHmac, timingSafeEqual, randomUUID} from 'node:crypto';
 import {HttpError} from './auth.js';
 import {setSubscription,rememberTelegramDelivery} from './notifications.js';
@@ -81,6 +82,7 @@ export async function handleTelegramUpdate(update, {store, botToken, botUsername
     await store.db.prepare('UPDATE telegram_updates SET retry_at=? WHERE update_id=? AND owner=?').run(store.now() + retry * 1000, id, owner);
     throw new HttpError(503, 'Telegram reply temporarily unavailable.');
   }
+  if(result.ok)await rememberSent(store,message.chat.id,result.result);
   // A blocked bot (403) cannot deliver; acknowledge that update instead of retrying forever.
   await store.db.prepare('UPDATE telegram_updates SET completed_at=? WHERE update_id=? AND owner=?').run(Math.max(1, store.now()), id, owner);
 }

@@ -8,12 +8,26 @@
     "api/index.js": {
       "includeFiles": "{public/**,src/**,node_modules/@tonconnect/ui/dist/tonconnect-ui.min.js}",
       "maxDuration": 60
+    },
+    "api/expire.js": {
+      "maxDuration": 60,
+      "includeFiles": "src/**",
+      "experimentalTriggers": [
+        {
+          "type": "queue/v2beta",
+          "topic": "pruvo-delete"
+        }
+      ]
     }
   },
   "crons": [
     {
       "path": "/api/cron/checkin-reminders",
       "schedule": "0 12 * * *"
+    },
+    {
+      "path": "/api/cron/telegram-expiry",
+      "schedule": "0 9 * * *"
     }
   ],
   "routes": [

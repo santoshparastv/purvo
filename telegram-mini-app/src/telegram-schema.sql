@@ -14,3 +14,9 @@ CREATE TABLE IF NOT EXISTS telegram_campaign_messages (
  created_at BIGINT NOT NULL, message_id BIGINT, poll_id TEXT, photo_id TEXT, error_code INTEGER,
  PRIMARY KEY(campaign,telegram_id,kind)
 );
+CREATE TABLE IF NOT EXISTS telegram_expiry(
+ chat_id TEXT NOT NULL,message_id BIGINT NOT NULL,due_at BIGINT NOT NULL,
+ retry_at BIGINT NOT NULL DEFAULT 0,state INTEGER NOT NULL DEFAULT 0,
+ PRIMARY KEY(chat_id,message_id)
+);
+CREATE INDEX IF NOT EXISTS telegram_expiry_due ON telegram_expiry(state,due_at);

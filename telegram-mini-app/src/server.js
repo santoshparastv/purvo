@@ -1,3 +1,4 @@
+import {drain,wake} from './telegram-expiry.js';
 import {EarnedTonWithdrawals} from './ton-earnings.js';
 import {TonWithdrawals} from './ton-withdrawals.js';
 import {reminderReport} from './reminder-reports.js';
@@ -153,6 +154,14 @@ export async function createApp({
     const expected = new URL(expectedOrigin);
     const setCookie = token => res.setHeader('Set-Cookie', `pruvo_session=${token}; HttpOnly; SameSite=${expected.protocol==='https:'?'None':'Strict'}; Path=/; Max-Age=${token ? 604800 : 0}${expected.protocol === 'https:' ? '; Secure' : ''}`);
     try {
+      if(new URL(req.url,expectedOrigin).pathname==='/api/cron/telegram-expiry'){
+        verifyReminderCron(req.headers.authorization,cronSecret);
+        if(!botToken||process.env.VERCEL_ENV!=='production')throw new HttpError(403,'Unavailable');
+        const processed=await drain(store.db,botToken);
+        const buckets=await store.db.prepare('SELECT DISTINCT CAST(due_at/60000 AS BIGINT) AS bucket FROM telegram_expiry WHERE state=0 AND due_at>? ORDER BY bucket LIMIT 100').all(store.now());
+        for(const b of buckets)await wake((Number(b.bucket)+1)*60000);
+        return json(res,200,{processed,buckets:buckets.length});
+      }
       if(new URL(req.url,expectedOrigin).pathname==='/api/cron/checkin-reminders'){
         if(req.method!=='GET')throw new HttpError(405,'Method not allowed.');
         verifyReminderCron(req.headers.authorization,cronSecret);
