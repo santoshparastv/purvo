@@ -46,6 +46,18 @@ for(const pg of [false,true])test('Christmas UTC streak, referral, review and ex
  assert.equal(result.cycles,1);
  assert.deepEqual(result.boxes.map(b=>b.kind).sort(),['bonus','cycle','friend']);
  assert(result.boxes.every(b=>b.amount===null));
+ const before=await s.db.prepare('SELECT id,amount FROM winter_boxes WHERE uid=? ORDER BY id').all(uid);
+ await c.run(friend,'submit',{code:'NEXT'});
+ const current=await c.admin(admin);
+ const updated={...current.settings,start:start-86400000,end:end-86400000,days:4,spins:3,
+  odds:{...current.settings.odds,cycle:[[0.001,80],[0.002,19],[0.003,1]],bonus:[[0.004,80],[0.005,19],[0.006,1]]}};
+ await c.admin(admin,{url:current.url,settings:updated,revision:current.revision});
+ assert.equal((await c.run(uid)).cycles,1);
+ assert.equal((await c.run(friend)).review,'pending');
+ await c.admin(admin,{uid:friend,submitted:now,review:'approved'});
+ const newBox=await s.db.prepare("SELECT amount FROM winter_boxes WHERE uid=? AND kind='bonus'").get(friend);
+ assert([4000000,5000000,6000000].includes(newBox.amount));
+ assert.deepEqual(await s.db.prepare('SELECT id,amount FROM winter_boxes WHERE uid=? ORDER BY id').all(uid),before);
  now=end;
  await assert.rejects(c.run(uid,'submit',{code:'another'}));
  for(const {id} of result.boxes){
@@ -90,7 +102,14 @@ test('Christmas editor persists UTC settings, enforces permissions, budget, odds
  assert.equal(state.title,'New challenge');assert.equal(state.spins,3);
  assert.equal(state.task.id,tasks[1].id);assert.equal(state.url,'https://example.org/signup');
  assert.equal(state.notice,'Test update');assert(!('budget' in state));
- await assert.rejects(save({spins:4},2),/Participants/);
- await save({...result.settings,notice:'Updated after joining'},2);
+ await assert.rejects(save({days:1},2),/budget/);
+ const next=await save({...result.settings,spins:4,days:5,repeat:false,referrals:false,start:start-86400000,end:end-86400000,notice:'Updated after joining'},2);
+ assert.equal(next.joined,1);
+ const changed=await c.run(uid);
+ assert.equal(changed.spins,4);assert.equal(changed.days,5);
+ assert.equal(changed.start,start-86400000);assert.equal(changed.end,end-86400000);
+ assert.equal(changed.repeat,false);assert.equal(changed.referrals,false);
  assert.equal((await c.run(uid)).notice,'Updated after joining');
+ await save({...next.settings,start:start-86400000,end:start},next.revision);
+ assert.equal((await c.run(uid)).phase,'closed');
 });

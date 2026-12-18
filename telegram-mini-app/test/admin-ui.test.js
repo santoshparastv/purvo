@@ -75,9 +75,14 @@ test('operations overview renders recorded counts and keeps delivery controls se
 test('Christmas section saves campaign dates, instructions and reward tables without changing the previous challenge',async t=>{
  const {Christmas}=await import('../src/christmas.js');
  const {Store}=await import('../src/store.js');
- const store=await Store.open(':memory:',Date.now);
+ const store=await Store.open(':memory:',()=>Date.UTC(2026,11,20));
  const campaign=new Christmas(store,{preview:true});
  await campaign.initialize();
+ const {complete}=await import('./helpers.js');
+ const {token}=await store.telegram({id:'92821',firstName:'Member',replayKey:'christmas-admin',startParam:''});
+ const uid=await store.authenticate(token);
+ await complete(store,uid);
+ await campaign.run(uid,'join');
  const dom=new JSDOM(await readFile(new URL('../public/portal.html',import.meta.url),'utf8'),{url:'https://pruvo.example/admin',runScripts:'outside-only'});
  t.after(async()=>{dom.window.close();await store.close();});
  const doc=dom.window.document;
@@ -89,10 +94,17 @@ test('Christmas section saves campaign dates, instructions and reward tables wit
  doc.querySelector('[data-section="christmas"]').click();await flush();
  const f=doc.querySelector('#winter-settings');
  assert(f);assert.equal(f.elements.end.value,'2026-12-31');
+ for(const key of ['start','end','days','spins','repeat','referrals','cycle0n','bonus0p','friend0n'])assert.equal(f.elements.namedItem(key).disabled,false);
+ f.elements.start.value='2026-12-18';
+ f.elements.end.value='2026-12-29';
+ f.elements.spins.value='3';
+ f.elements.cycle0n.value='0.025';
  f.elements.url.value='https://example.org/signup';
  f.elements.namedItem('title').value='Holiday Challenge';
  f.requestSubmit();await flush();
  const saved=await campaign.admin(actor);
  assert.equal(saved.settings.title,'Holiday Challenge');assert.equal(saved.url,'https://example.org/signup');
- assert.equal(saved.settings.end,Date.UTC(2027,0,1));assert.equal(saved.revision,1);
+ assert.equal(saved.settings.end,Date.UTC(2026,11,30));assert.equal(saved.revision,1);
+ assert.equal(saved.settings.start,Date.UTC(2026,11,18));
+ assert.equal(saved.settings.spins,3);assert.equal(saved.settings.odds.cycle[0][0],0.025);
 });

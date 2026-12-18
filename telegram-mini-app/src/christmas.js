@@ -27,8 +27,8 @@ const defaults={
  featured:'',bonusTitle:'Special Mystery Box',instructions:'Sign up with the partner, complete KYC there and submit your own invite code.',
  referrals:true,odds
 };
-const fixed=['start','days','spins','repeat','referrals','odds'];
-function validate(input,previous,joined,tasks,limit,budget){
+const cycleLimit=s=>Math.min(s.repeat?Infinity:1,Math.floor((s.end-s.start)/day/s.days));
+function validate(input,previous,tasks,limit){
  const value={};
  for(const [key,max] of Object.entries({title:46,notice:240,bonusTitle:48,instructions:400,featured:160})){
   check(typeof input[key]==='string'&&input[key].length<=max,'Check '+key+' length.');
@@ -43,10 +43,9 @@ function validate(input,previous,joined,tasks,limit,budget){
   check(Number.isSafeInteger(input[key]),'Invalid date or daily goal.');value[key]=input[key];
  }
  const duration=(value.end-value.start)/day;
- check(value.start>0&&value.start%day===0&&value.end%day===0&&duration>=value.days&&duration<=366&&value.end<8640000000000000,'Use whole UTC days and allow enough time for a full cycle.');
+ check(value.start>0&&value.start%day===0&&value.end%day===0&&duration>=1&&duration<=366&&value.end<8640000000000000,'Choose a valid UTC date range of 1 to 366 days.');
  check(value.days>=1&&value.days<=7&&value.spins>=1&&value.spins<=5,'Use 1–7 days and 1–5 spins.');
  value.odds={};
- let total=0;
  for(const kind of Object.keys(pools)){
   const rows=input.odds?.[kind];
   check(Array.isArray(rows)&&rows.length===pools[kind].length,'Missing prize tiers.');
@@ -61,16 +60,13 @@ function validate(input,previous,joined,tasks,limit,budget){
    if(kind!=='friend'&&limit){
     const count=limit*Math.round(p*10)/1000;
     check(Number.isInteger(count),'Chances must fit the configured reward inventory.');
-    total+=units*count*(kind==='cycle'&&value.repeat?Math.floor(duration/value.days):1);
    }
    return [n,p];
   });
   check(sum===1000,'Each reward table must add up to 100%.');
  }
- check(!limit||total<=budget,'These settings exceed the available TON budget.');
- if(joined){
-  check(fixed.every(k=>JSON.stringify(value[k])===JSON.stringify(previous[k]))&&value.end>=previous.end,'Participants have joined. Keep the agreed rules and only extend the deadline.');
- }
+ // Keep existing social and cycle keys tied to the same UTC dates across edits.
+ value.anchor=previous.anchor??previous.start;
  return value;
 }
 
@@ -107,22 +103,42 @@ export class Christmas{
    CREATE TABLE IF NOT EXISTS winter_partner(id INTEGER PRIMARY KEY,url TEXT NOT NULL);`));
   if(this.live&&!this.enabled)this.configure((await this.db.prepare('SELECT setting FROM winter_config WHERE id=1').get())?.setting);
  }
- // Store transactions serialize both the member limit and inventory draws.
+ // Reconcile edited prize tables with both opened and unopened awards.
+ // Count each issued box against one slot, even if its amount was removed.
+ async inventory(settings){
+  const rows=await this.db.prepare("SELECT uid,kind,amount,COUNT(*) AS n FROM winter_boxes WHERE kind IN ('cycle','bonus') GROUP BY uid,kind,amount").all();
+  const remaining={};
+  let cost=rows.reduce((sum,r)=>sum+r.n*r.amount,0);
+  for(const kind of ['cycle','bonus']){
+   const slots=kind==='cycle'?cycleLimit(settings):1;
+   const pool=settings.odds[kind].map(([n,p])=>[Math.round(n*1e9),slots*this.limit*Math.round(p*10)/1000]);
+   const issued=new Map();
+   for(const r of rows){
+    if(r.kind!==kind)continue;
+    issued.set(r.uid,(issued.get(r.uid)||0)+r.n);
+    const tier=pool.find(([amount])=>amount===r.amount);
+    if(tier)tier[1]-=Math.min(tier[1],r.n);
+   }
+   // If repeat cycles were reduced, past extra wins cannot consume other users' slots.
+   const needed=slots*this.limit-[...issued.values()].reduce((n,count)=>n+Math.min(count,slots),0);
+   let surplus=pool.reduce((n,[,count])=>n+count,0)-needed;
+   for(const tier of pool){
+    const remove=Math.min(tier[1],surplus);
+    tier[1]-=remove;
+    surplus-=remove;
+    cost+=tier[0]*tier[1];
+   }
+   remaining[kind]=pool;
+  }
+  check(cost<=this.budget,'These settings exceed the available TON budget.');
+  return remaining;
+ }
  async award(uid,kind,source,settings){
   if(await this.db.prepare('SELECT id FROM winter_boxes WHERE source=?').get(source))return;
-  const cycles=kind==='cycle'&&settings.repeat?Math.floor((settings.end-settings.start)/day/settings.days):1;
-  const pool=settings.odds[kind].map(([n,p])=>[kind==='friend'?n:Math.round(n*1e9),
-   this.live&&kind!=='friend'?cycles*this.limit*Math.round(p*10)/1000:Math.round(p*10)]);
-  let reserved=0;
-  if(this.live&&kind!=='friend'){
-   const rows=await this.db.prepare("SELECT kind,amount,COUNT(*) AS n FROM winter_boxes WHERE kind<>'friend' GROUP BY kind,amount").all();
-   for(const r of rows){
-    reserved+=r.amount*r.n;
-    if(r.kind===kind)pool.find(([n])=>n===r.amount)[1]-=r.n;
-   }
-  }
+  const pool=this.live&&kind!=='friend'?(await this.inventory(settings))[kind]:
+   settings.odds[kind].map(([n,p])=>[kind==='friend'?n:Math.round(n*1e9),Math.round(p*10)]);
+  check(pool.some(([,count])=>count>0),'Reward unavailable.');
   const amount=draw(pool);
-  check(!this.live||kind==='friend'||reserved+amount<=this.budget,'Reward unavailable.');
   await this.db.prepare('INSERT INTO winter_boxes(id,uid,kind,source,amount,created) VALUES(?,?,?,?,?,?)').run(randomUUID(),uid,kind,source,amount,this.s.now());
  }
  async open(uid,id){
@@ -152,7 +168,8 @@ export class Christmas{
      const url=String(data.url??'').trim();
      check(!url||(/^https:\/\//i.test(url)&&url.length<=2000&&URL.canParse(url)&&!new URL(url).username&&!new URL(url).password),'Enter an HTTPS signup URL.');
      if(data.settings)check(data.revision===revision,'Settings changed. Refresh before saving.');
-     const next=data.settings?validate(data.settings,settings,joined,tasks,this.limit,this.budget):settings;
+     const next=data.settings?validate(data.settings,settings,tasks,this.limit):settings;
+     if(data.settings&&this.live)await this.inventory(next);
      await this.db.prepare('INSERT INTO winter_settings VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,details=excluded.details').run(revision+1,JSON.stringify(next));
      await this.db.prepare('INSERT INTO winter_partner VALUES(1,?) ON CONFLICT(id) DO UPDATE SET url=excluded.url').run(url);
     }else{
@@ -171,11 +188,11 @@ export class Christmas{
 
  async url(){return (await this.db.prepare('SELECT url FROM winter_partner WHERE id=1').get())?.url||'';}
  async referrals(uid,joined,settings){
-  const {end}=settings;
+  const {start,end}=settings;
   const rows=await this.db.prepare(`SELECT u.id,l.type FROM users u JOIN accounts a ON a.user_id=u.id
    JOIN ledger l ON l.user_id=u.id WHERE u.referrer_id=? AND u.created_at>=? AND u.created_at<?
-   AND a.completed_at<? AND l.created_at<? AND l.type IN ('daily','spin','social')
-   AND NOT EXISTS(SELECT 1 FROM winter_boxes b WHERE b.source='friend:'||u.id)`).all(uid,joined,end,end,end);
+   AND a.completed_at<? AND l.created_at>=? AND l.created_at<? AND l.type IN ('daily','spin','social')
+   AND NOT EXISTS(SELECT 1 FROM winter_boxes b WHERE b.source='friend:'||u.id)`).all(uid,Math.max(joined,start),end,end,start,end);
   for(const [id,events] of Object.entries(Object.groupBy(rows,r=>r.id))){
    if(done(counts(events),settings.spins))await this.award(uid,'friend','friend:'+id,settings);
   }
@@ -185,8 +202,10 @@ export class Christmas{
   return this.s.tx(async()=>{
    const {settings}=await this.settings();
    const {start,end,days,registration}=settings,duration=(end-start)/day;
+   const offset=(start-(settings.anchor??start))/day;
    const now=this.s.now(),today=Math.floor((now-start)/day),active=this.enabled&&now>=start&&now<end;
-   const state={...settings,active,phase:now>=end?'closed':active?'active':'upcoming',preview:!this.live,
+   const {anchor,...publicSettings}=settings;
+   const state={...publicSettings,active,phase:now>=end?'closed':active?'active':'upcoming',preview:!this.live,
     daysLeft:Math.max(0,Math.min(duration,duration-today)),boxes:[],odds:this.enabled?settings.odds:null};
    check(!action||active||(this.enabled&&action==='open'),'Challenge unavailable.');
    if(!this.enabled)return state;
@@ -216,26 +235,28 @@ export class Christmas{
    if(action==='open')await this.open(uid,data.id);
    if(action==='visit'||action==='confirm'){
     check(task&&task.id===data.task,'Refresh today’s social task.');
-    if(action==='visit')await this.db.prepare('INSERT INTO winter_social(uid,day_id,task) VALUES(?,?,?) ON CONFLICT(uid,day_id) DO UPDATE SET task=excluded.task').run(uid,today,task.id);
-    else check((await this.db.prepare('UPDATE winter_social SET confirmed=? WHERE uid=? AND day_id=? AND task=?').run(now,uid,today,task.id)).changes,'Open today’s task first.');
+    if(action==='visit')await this.db.prepare('INSERT INTO winter_social(uid,day_id,task) VALUES(?,?,?) ON CONFLICT(uid,day_id) DO UPDATE SET task=excluded.task').run(uid,today+offset,task.id);
+    else check((await this.db.prepare('UPDATE winter_social SET confirmed=? WHERE uid=? AND day_id=? AND task=?').run(now,uid,today+offset,task.id)).changes,'Open today’s task first.');
    }
-   const first=Math.floor((m.joined-start)/day);
-   const events=await this.db.prepare("SELECT type,created_at FROM ledger WHERE user_id=? AND created_at>=? AND created_at<? AND type IN ('daily','spin','social')").all(uid,start+first*day,end);
+   const awarded=await this.db.prepare("SELECT source FROM winter_boxes WHERE uid=? AND kind='cycle'").all(uid);
+   let first=Math.max(0,Math.floor((m.joined-start)/day));
+   for(const box of awarded)first=Math.max(first,Number(box.source.split(':').at(-1))-offset+1);
+   const events=await this.db.prepare("SELECT type,created_at FROM ledger WHERE user_id=? AND created_at>=? AND created_at<? AND type IN ('daily','spin','social')").all(uid,Math.max(start,start+Math.min(today,first)*day),end);
    const visits=await this.db.prepare('SELECT * FROM winter_social WHERE uid=?').all(uid);
    for(const v of visits)if(v.confirmed)events.push({type:'social',created_at:v.confirmed});
    const byDay=Object.groupBy(events,e=>Math.floor((e.created_at-start)/day));
-   let streak=0,cycles=0;
-   for(let d=first;d<=Math.min(today,duration-1);d++){
+   let cycles=awarded.length,streak=cycles&&!settings.repeat?days:0;
+   for(let d=first,max=cycleLimit(settings);cycles<max&&d<=Math.min(today,duration-1);d++){
     if(done(counts(byDay[d]||[]),settings.spins)){
      if(++streak===days){
-      await this.award(uid,'cycle','cycle:'+uid+':'+d,settings);
+      await this.award(uid,'cycle','cycle:'+uid+':'+(d+offset),settings);
       cycles++;if(!settings.repeat)break;streak=0;
      }
     }else if(d<today)streak=0;
    }
    if(settings.referrals)await this.referrals(uid,m.joined,settings);
    state.boxes=(await this.db.prepare('SELECT * FROM winter_boxes WHERE uid=? ORDER BY created DESC').all(uid)).map(b=>({id:b.id,kind:b.kind,amount:b.opened?price(b.kind,b.amount):null}));
-   return {...state,streak,cycles,counts:counts(byDay[today]||[]),task,visited:visits.some(v=>v.day_id===today&&v.task===task?.id)};
+   return {...state,streak,cycles,counts:counts(byDay[today]||[]),task,visited:visits.some(v=>v.day_id===today+offset&&v.task===task?.id)};
   });
  }
 }

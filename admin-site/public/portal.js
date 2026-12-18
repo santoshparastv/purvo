@@ -212,14 +212,13 @@ async function christmasPanel(){
  try{
   const {rows,history,joined,boxes,url,settings:s,revision,tasks}=await api('christmas');
   if(!panel.isConnected||section!=='christmas')return;
-  const locked=joined?'disabled':'';
   const date=t=>new Date(t).toISOString().slice(0,10);
-  const toggle=(key,label,lock='')=>`<label>${label}<select name="${key}" ${lock}><option value="yes" ${s[key]?'selected':''}>Enabled</option><option value="no" ${s[key]?'':'selected'}>Disabled</option></select></label>`;
+  const toggle=(key,label)=>`<label>${label}<select name="${key}"><option value="yes" ${s[key]?'selected':''}>Enabled</option><option value="no" ${s[key]?'':'selected'}>Disabled</option></select></label>`;
   const labels={cycle:'Streak box · TON',bonus:'Partner box · TON',friend:'Referral box · tPRU'};
   const amounts=Object.entries(s.odds).map(([kind,tiers])=>`<h3>${labels[kind]}</h3>
    ${tiers.map(([n,p],i)=>`<div class="grid">
-    <label>Amount ${i+1}<input required type="number" min="${kind==='friend'?1:'0.000000001'}" step="${kind==='friend'?1:'0.000000001'}" name="${kind}${i}n" value="${n}" ${locked}></label>
-    <label>Chance (%)<input required type="number" min="0.1" max="100" step="0.1" name="${kind}${i}p" value="${p}" ${locked}></label>
+    <label>Amount ${i+1}<input required type="number" min="${kind==='friend'?1:'0.000000001'}" step="${kind==='friend'?1:'0.000000001'}" name="${kind}${i}n" value="${n}"></label>
+    <label>Chance (%)<input required type="number" min="0.1" max="100" step="0.1" name="${kind}${i}p" value="${p}"></label>
    </div>`).join('')}`).join('');
   panel.innerHTML=`<h2>Christmas Challenge</h2>
    ${adminStats([['Registered',joined],['Under review',rows.length],['Boxes issued',boxes.reduce((n,b)=>n+b.issued,0)],['Opened',boxes.reduce((n,b)=>n+b.opened,0)]])}
@@ -227,14 +226,14 @@ async function christmasPanel(){
     <article class="card"><h3>Campaign</h3>
      <div class="grid"><label>Challenge title<input name="title" required maxlength="46" value="${esc(s.title)}"></label>${toggle('registration','New registrations')}</div>
      <label>Announcement on the challenge page<textarea name="notice" maxlength="240" placeholder="Optional update for participants">${esc(s.notice)}</textarea></label>
-     <div class="grid"><label>Start date · 00:00 UTC<input name="start" type="date" value="${date(s.start)}" required ${locked}></label>
-     <label>Last day · through 23:59 UTC<input name="end" type="date" value="${date(s.end-1)}" required ${joined?'min="'+date(s.end-1)+'"':''}></label></div>
-     <p>${joined?'Participants have joined. Streak rules, reward tables and the start date are locked. You can extend the deadline within the available budget.':'Rules and prizes lock when the first participant joins.'}</p>
+     <div class="grid"><label>Start date · 00:00 UTC<input name="start" type="date" value="${date(s.start)}" required></label>
+     <label>Last day · through 23:59 UTC<input name="end" type="date" value="${date(s.end-1)}" required></label></div>
+     <p>Changes apply to all participants. Unfinished streaks are recalculated from recorded activity. Issued boxes and credited rewards keep their original amounts.</p>
     </article>
     <article class="card"><h3>Daily goals</h3><p>One check-in and one social task per UTC day. Any completed social task counts.</p>
-     <div class="grid"><label>Consecutive days<input required name="days" type="number" min="1" max="7" value="${s.days}" ${locked}></label>
-     <label>Spins per day<input required name="spins" type="number" min="1" max="5" value="${s.spins}" ${locked}></label>
-     ${toggle('repeat','Repeat cycles',locked)}${toggle('referrals','Referral boxes',locked)}</div>
+     <div class="grid"><label>Consecutive days<input required name="days" type="number" min="1" max="7" value="${s.days}"></label>
+     <label>Spins per day<input required name="spins" type="number" min="1" max="5" value="${s.spins}"></label>
+     ${toggle('repeat','Repeat cycles')}${toggle('referrals','Referral boxes')}</div>
      <label>Featured social task<select name="featured"><option value="">Rotate active tasks daily</option>${tasks.map(t=>`<option value="${esc(t.id)}" ${s.featured===t.id?'selected':''}>${esc(t.title)}</option>`).join('')}</select></label>
     </article>
     <article class="card"><h3>Partner verification</h3>
