@@ -1,0 +1,115 @@
+const names={cycle:'Day 7 box',bonus:'Special Mystery Box',friend:'Referral box'};
+const $=s=>document.querySelector(s);
+const picture=k=>k==='friend'?'/friends-gift.png':'/christmas-gift.png';
+const amount=b=>b.amount+' '+(b.kind==='friend'?'tPRU':'TON');
+export function createSeason({api,tab,sheet,close,toast,escapeHTML:esc,render,profile,showSocialTask}){
+ let state,request=0,timeout;
+ const host=$('#winter-content');
+ document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden&&profile()?.onboarded&&!$('#sheet').open&&(!$('#christmas').hidden||!$('#home').hidden))refresh();
+ });
+ function reset(){
+  request++;clearTimeout(timeout);state=null;
+  for(const b of document.querySelectorAll('.snow-banner,.profile-boxes'))b.hidden=true;
+  host.replaceChildren();
+ }
+ async function fetchState(action='',data){
+  clearTimeout(timeout);
+  const id=++request;
+  const next=await api('/christmas'+(action?'/'+action:''),data);
+  if(id!==request||!profile())return false;
+  state=next;paint();return true;
+ }
+ function refresh(now=false){
+  clearTimeout(timeout);
+  timeout=setTimeout(()=>fetchState().catch(e=>{
+   if(!$('#christmas').hidden){toast(e.message);host.innerHTML='<button class="secondary" data-w="retry">Retry</button>';}
+  }),now?0:220);
+ }
+ function paint(){
+  const s=state,ready=s.boxes.filter(b=>b.amount===null).length;
+  const label=s.phase==='closed'?'Closed':!s.active?'19–31 Dec · UTC':!s.joined?'7 days · Up to 5 TON':ready?ready+' to open':s.streak+' / 7 days complete';
+  for(const b of document.querySelectorAll('button.snow-banner')){
+   b.hidden=s.phase==='closed'&&!s.joined;
+   b.querySelector('.snow-label').textContent=label;
+  }
+  $('.profile-boxes').hidden=!s.joined;
+  $('#my-boxes').textContent='My Boxes'+(ready?' ('+ready+')':'');
+  const c=s.counts||{},tasks=[
+   ['daily','Daily check-in',c.daily?1:0,1,'Check in'],
+   ['spin','Daily spins',c.spin||0,5,'Go to spins'],
+   ['social','Social task',c.social?1:0,1,'Complete social task']
+  ];
+  const pending=tasks.filter(t=>t[2]<t[3]),next=pending[0];
+  const row=([key,title,n,max])=>`<button class="winter-row" data-w="${key}" ${!s.active||!s.joined||n>=max?'disabled':''}><span>${title}</span><small>${n}/${max}</small><b>${n>=max?'✓':'›'}</b></button>`;
+  const bonus=(key,title,desc,kind)=>`<button class="winter-row" data-w="${key}"><img src="${picture(kind)}" alt=""><span>${title}<small>${desc}</small></span>›</button>`;
+  const days=s.streak||(!pending.length&&s.cycles?7:0);
+  const message=s.phase==='closed'?'Challenge closed':!s.active?'Opens 19 Dec · 00:00 UTC':s.daysLeft<7-days?'Too few days left for another 7-day streak. Bonus tasks remain open.':'Resets at 00:00 UTC';
+  host.innerHTML=`<div class="snow-banner winter-hero"><span><strong>${s.odds?'Up to 5 TON':'7-day streak'}</strong><small>Day 7 reward</small>
+   <button data-w="odds">${s.odds?'View odds':'View rules'}</button></span><img alt="" src="/christmas-gift.png">
+   <div class="winter-days">${Array.from({length:7},(_,i)=>`<b class="${i<days?'lit':''}">${i<days?'✓':i+1}</b>`).join('')}</div></div>
+   <p class="winter-note">${s.preview?'Preview · No real payouts · ':''}19–31 Dec 2026 · UTC</p>
+   ${ready?'<button class="primary" data-w="boxes">Open My Boxes ('+ready+')</button>':''}
+   <h2>Today’s tasks <small>${3-pending.length}/3</small></h2>
+   <div class="winter-list">${tasks.map(row).join('')}</div>
+   ${!s.active?'':!s.joined?'<button class="primary" data-w="join">Join challenge</button>':next?`<button class="primary" data-w="${next[0]}">${next[4]}</button>`:'<p>All done today ✓</p>'}
+   <p class="winter-note">${message}</p>
+   <h2>Bonus rewards</h2>
+   ${bonus('partner','Special Mystery Box',s.review==='pending'?'Under review':s.review==='approved'?'Approved ✓':s.review==='rejected'?'Rejected · Check your code':s.joined&&!s.partner?'Coming soon':s.odds?'Up to 10 TON · One time':'One-time partner task','bonus')}
+   ${bonus('refer','Refer & Earn','1 tPRU box per qualified friend','friend')}`;
+ }
+ function rules(){
+  const odds=Object.entries(state.odds||{}).map(([k,p])=>`<h3>${names[k]}</h3><p>${p.map(([n,w])=>amount({amount:n,kind:k})+' · '+w+'%').join('<br>')}</p>`).join('');
+  sheet(`<h2>Christmas Challenge</h2><p>Join and complete all three tasks for 7 consecutive UTC days. Miss a day and your streak resets. Each full week earns a new box. Finish before 1 Jan 2027, 00:00 UTC.</p>${odds?'<p>Initial chances shown below. TON prizes are drawn without replacement, so chances change and prizes can run out.</p>'+odds:''}`);
+ }
+ function boxes(){
+  if(!state)return;
+  sheet('<h2>My Boxes</h2>'+(state.preview?'<p>Preview · No real payouts</p>':'')+(state.boxes.map(b=>`<button class="winter-row" data-box="${b.id}" ${b.amount===null?'':'disabled'}><img src="${picture(b.kind)}" alt=""><span>${names[b.kind]}</span>${b.amount===null?'Open ↗':amount(b)}</button>`).join('')||'<p>Your earned boxes will appear here.</p>'));
+  for(const b of document.querySelectorAll('[data-box]'))b.onclick=()=>guard(b,async()=>{
+   if(!await fetchState('open',{id:b.dataset.box}))return;
+   const prize=state.boxes.find(v=>v.id===b.dataset.box);
+   sheet(`<div class="winter-prize"><img src="${picture(prize.kind)}" alt=""><h2>+${amount(prize)}</h2><p>${state.preview?'Preview only':'Added to your rewards'}</p><button class="primary" id="winter-done">My Boxes</button></div>`,boxes);
+   $('#winter-done').onclick=boxes;
+   window.Telegram?.WebApp?.HapticFeedback?.notificationOccurred?.('success');
+   if(prize.kind==='friend')render((await api('/me')).profile);
+  });
+ }
+ async function guard(button,fn){
+  button.disabled=true;
+  try{await fn();}catch(e){const note=$('#winter-error');if(note)note.textContent=e.message;else toast(e.message);}
+  finally{button.disabled=false;}
+ }
+ function partner(){
+  const s=state;
+  const blocked=s.review==='pending'?'Under review':s.review==='approved'?'Approved ✓':!s.active?'Submissions unavailable':!s.joined?'Join the challenge first':!s.partner?'Partner signup coming soon':'';
+  sheet(`<h2>Special Mystery Box</h2><p>Sign up with the partner, complete KYC there and submit your own invite code. Only send the code. Never send identity documents here.</p>
+   ${blocked?'<strong>'+blocked+'</strong>':`${s.url?'<a class="secondary" href="'+esc(s.url)+'" target="_blank" rel="noopener noreferrer">Partner signup ↗</a>':''}
+   <form id="winter-code"><label>Invite code<input required maxlength="64" minlength="3" autocomplete="off" name="code" placeholder="Enter invite code"></label><button class="primary">Submit for review</button></form><p role="alert" id="winter-error"></p>`}`);
+  const f=$('#winter-code');
+  if(f)f.onsubmit=e=>{e.preventDefault();guard(f.querySelector('button'),async()=>{
+   if(await fetchState('submit',{code:f.elements.code.value}))partner();
+  });};
+ }
+ function social(){
+  const t=state.task;
+  if(!t)return tab('tasks');
+  if(!profile().completedSocialTaskIds?.includes(t.id))return showSocialTask(t);
+  sheet(`<h2>${esc(t.title)}</h2><p>${esc(t.description)}</p><p>Repeat for today’s challenge only. Completion is self-declared.</p><button id="winter-visit" class="secondary">Open task ↗</button><button id="winter-confirm" class="primary" ${state.visited?'':'disabled'}>I completed it</button><p id="winter-error" role="alert"></p>`);
+  $('#winter-visit').onclick=e=>guard(e.target,async()=>{
+   const tg=window.Telegram?.WebApp;
+   if(t.url.startsWith('https://t.me/')&&tg?.openTelegramLink)tg.openTelegramLink(t.url);
+   else if(tg?.openLink)tg.openLink(t.url);
+   else window.open(t.url,'_blank','noopener,noreferrer');
+   if(await fetchState('visit',{task:t.id}))social();
+  });
+  $('#winter-confirm').onclick=e=>guard(e.target,async()=>{if(await fetchState('confirm',{task:t.id}))close();});
+ }
+ const actions={retry:()=>refresh(true),boxes,partner,odds:rules,join:()=>fetchState('join',{}),
+  daily:()=>$('#daily').click(),spin:()=>tab('spin'),social,refer:()=>{
+   sheet('<h2>Refer & Earn</h2><p>After joining, invite a new friend. They must finish their profile, check in, spin five times and complete a social task before the challenge ends. Earn one tPRU box per qualified friend.</p><button class="primary" id="winter-invite">Go to Frens</button>');
+   $('#winter-invite').onclick=()=>{close();tab('frens');};
+  }};
+ host.onclick=e=>{const b=e.target.closest('[data-w]');if(b)guard(b,actions[b.dataset.w]);};
+ $('#my-boxes').onclick=$('.profile-boxes').onclick=e=>guard(e.currentTarget,async()=>{if(await fetchState())boxes();});
+ return {refresh,reset};
+}

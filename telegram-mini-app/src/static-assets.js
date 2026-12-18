@@ -2,6 +2,8 @@ import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 const root=new URL('../',import.meta.url);
 export const staticFiles=new Map([
+ ...['christmas-gift','friends-gift'].map(name=>['/'+name+'.png',['public/'+name+'.png','image/png']]),
+ ['/season.js',['public/season.js','text/javascript']],['/sage.css',['public/sage.css','text/css']],
  ['/', ['public/index.html','text/html']],['/admin',['public/portal.html','text/html']],['/brands',['public/portal.html','text/html']],['/privacy',['public/privacy.html','text/html']],
  ...['app','portal','market-ui','wallet','bounty','rewarded-ad','spin-ad','privacy','username'].map(name=>['/'+name+'.js',['public/'+name+'.js','text/javascript']]),
  ...['styles','portal'].map(name=>['/'+name+'.css',['public/'+name+'.css','text/css']]),

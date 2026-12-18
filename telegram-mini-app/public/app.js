@@ -1,3 +1,4 @@
+import {createSeason} from '/season.js';
 import {createMarketController} from '/market-ui.js';
 import {watchUsername} from '/username.js';
 import {createWalletController} from '/wallet.js';
@@ -13,6 +14,7 @@ let telegramBackBound=false, sessionEpoch=0;
 let balanceEntranceDone=false, balanceEntranceTimer=null;
 let dailyClockOffset=0, dailyResetFetching=false, dailyResetRetryAt=0;
 const avatars = {spark:'✦',diamond:'◇',heart:'♡',orbit:'◎'};
+const winter=createSeason({api,tab,sheet,close,toast,escapeHTML,render,profile:()=>profile,showSocialTask});
 const privacyController=createPrivacyController(syncTelegramBack);
 let signedOutFlag=false; try { signedOutFlag=sessionStorage.getItem('pruvo-signed-out')==='yes'; } catch {}
 
@@ -56,7 +58,7 @@ function render(p = profile) {
   $('#daily-note').textContent='';
   updateDailyCountdown();
 
-  if(p.onboarded)refreshChallengeInterest();
+  if(p.onboarded){refreshChallengeInterest();winter.refresh();}
   renderMemberBadge(p);
   $('#referrals').textContent = p.referrals; $('#referral-points').textContent = pointsText(p.referralRewards?.totalPoints||0);
   renderReferralRewards(p.referralRewards);
@@ -83,14 +85,15 @@ function tab(name, update = true) {
   if(name==='quests')name='tasks';
   if(profile&&!profile.onboarded&&name!=='bounty'){showOnboarding();return;}
   if(profile&&!profile.onboarded&&name==='bounty'){$('#onboarding').hidden=true;$('main').hidden=false;}
-  if (!['home', 'tasks', 'frens', 'profile', 'settings', 'spin', 'leaderboard','wallet','bounty','sponsored','rewards','roadmap','challenge'].includes(name)) name = 'home';
+  if (!['home', 'tasks', 'frens', 'profile', 'settings', 'spin', 'leaderboard','wallet','bounty','sponsored','rewards','roadmap','challenge','christmas'].includes(name)) name = 'home';
   document.querySelectorAll('.page').forEach(p => p.hidden = p.id !== name);
   document.querySelectorAll('nav button').forEach(b => {
-    b.classList.toggle('selected', b.dataset.tab === (['spin','sponsored'].includes(name)?'tasks':name==='settings'?'profile':name));
-    if (b.dataset.tab === (['spin','sponsored'].includes(name)?'tasks':name==='settings'?'profile':name)) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    b.classList.toggle('selected', b.dataset.tab === (['spin','sponsored'].includes(name)?'tasks':name==='settings'?'profile':name==='christmas'?'home':name));
+    if (b.dataset.tab === (['spin','sponsored'].includes(name)?'tasks':name==='settings'?'profile':name==='christmas'?'home':name)) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
   if(profile&&name==='home'&&profile.onboarded)refreshChallengeInterest();
   if(profile&&name==='challenge')loadChallenge();
+  if(profile&&name==='christmas')winter.refresh(true);
   if(profile&&name==='frens')loadTeam();
   if(profile&&name==='sponsored')marketController.tasks();
   if(profile&&name==='rewards')marketController.rewards();
@@ -199,7 +202,7 @@ async function showHistory() {
   const currentView = sheet('<h2>Your tPRU activity.</h2><p>Loading saved activity…</p>');
   try {
     const {entries} = await api('/history'); if (view !== currentView) return;
-    const names = {welcome: 'Welcome tPRU', daily: 'Daily claim', streak:'Streak bonus', quest: 'Learning task', social:'Social task', referral: 'Referral bonus', referral_share:'Friend earning share', referral_spin_daily:'Daily team spin bonus', spin:'Daily spin',campaign:'Sponsored task',redemption:'Reward reserved',refund:'Reward refund'};
+    const names = {christmas:'Christmas referral box',welcome: 'Welcome tPRU', daily: 'Daily claim', streak:'Streak bonus', quest: 'Learning task', social:'Social task', referral: 'Referral bonus', referral_share:'Friend earning share', referral_spin_daily:'Daily team spin bonus', spin:'Daily spin',campaign:'Sponsored task',redemption:'Reward reserved',refund:'Reward refund'};
     sheet(`<h2>Your tPRU activity.</h2><p>Your latest 50 transactions. Every completed task adds to your journey.</p>${entries.map(e => `<div class="history-row"><span>${escapeHTML(names[e.type] || e.type)}<small>${escapeHTML(formatDate(e.createdAt))}</small></span><strong>${e.points<0?'−':'+'}${pointsText(Math.abs(e.points))}</strong></div>`).join('')}`);
   } catch (e) { if (view === currentView) message('Could not load history.', e.message); }
 }
@@ -300,7 +303,7 @@ function applyPreferences() {
   const s=profile.settings, light=s.theme==='light'||(s.theme==='system'&&matchMedia('(prefers-color-scheme: light)').matches);
   document.documentElement.dataset.theme=light?'light':'dark';
   document.documentElement.classList.toggle('reduce-motion',s.reduceMotion);
-  $('meta[name="theme-color"]').content=light?'#f7f7f2':'#000000';
+  $('meta[name="theme-color"]').content=light?'#f7f7f2':'#191b1a';
 }
 matchMedia('(prefers-color-scheme: light)').addEventListener('change',()=>{if(profile)applyPreferences();});
 function renderAccount() {
@@ -500,7 +503,7 @@ $('#help').onclick=()=>{
 };
 function showSignedOut() {
   signedOutFlag=true;try{sessionStorage.setItem('pruvo-signed-out','yes');}catch{}
-  sessionEpoch++;walletController.reset();bountyController.reset();marketController.reset();onboardingShown=false;$('#onboarding').hidden=true;profile=null;rankRequest++;if($('#sheet').open)close();$('main').hidden=true;$('nav').hidden=true;$('#connection').hidden=true;
+  sessionEpoch++;winter.reset();walletController.reset();bountyController.reset();marketController.reset();onboardingShown=false;$('#onboarding').hidden=true;profile=null;rankRequest++;if($('#sheet').open)close();$('main').hidden=true;$('nav').hidden=true;$('#connection').hidden=true;
   $('#signed-out').hidden=false;$('#signed-out').innerHTML=`<div class="page-heading"><span class="kicker">SEE YOU AROUND</span><h1>You’re signed out.</h1><p>${config?.sandbox?'Your guest session has ended. Starting again creates a new account; earlier progress will not transfer.':'Reopen the Mini App in Telegram for a fresh sign-in, then continue.'}</p></div><button class="primary" id="sign-in-again">${config?.sandbox?'Start new guest account':'Continue with Telegram'} <span>↗</span></button>`;
   $('#sign-in-again').onclick=()=>{signedOutFlag=false;try{sessionStorage.removeItem('pruvo-signed-out');}catch{}boot();};
 }

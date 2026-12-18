@@ -6,13 +6,13 @@ import {JSDOM} from 'jsdom';
 import {createApp} from '../src/server.js';
 import {complete} from './helpers.js';
 test('full app boots, gates onboarding, navigates, claims daily, shows activity and signs out',async t=>{
- const {server,store}=await createApp();server.listen(0,'127.0.0.1');await once(server,'listening');
+ const {server,store}=await createApp({now:()=>Date.UTC(2026,11,19,12)});server.listen(0,'127.0.0.1');await once(server,'listening');
  const origin=`http://127.0.0.1:${server.address().port}`,dom=new JSDOM(readFileSync(new URL('../public/index.html',import.meta.url),'utf8'),{url:origin,runScripts:'outside-only',pretendToBeVisual:true}),w=dom.window;
  t.after(async()=>{destroy();server.closeAllConnections();await new Promise(r=>server.close(r));await store.close();});
  const destroy=w.close.bind(w);
  let cookie='';w.fetch=async(path,opts={})=>{const r=await fetch(new URL(path,origin),{...opts,headers:{...opts.headers,Origin:origin,...(cookie?{Cookie:cookie}:{})}});if(r.headers.get('set-cookie'))cookie=r.headers.get('set-cookie').split(';')[0];return r;};w.AbortSignal=AbortSignal;w.matchMedia=()=>({matches:false,addEventListener(){}});w.scrollTo=()=>{};w.HTMLElement.prototype.scrollIntoView=()=>{};w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'));};
- for(const file of ['market-ui','username','wallet','bounty','rewarded-ad','spin-ad','privacy','app'])w.eval(readFileSync(new URL(`../public/${file}.js`,import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/export (async )?function /g,'$1function '));
- const wait=async f=>{for(let i=0;i<150;i++){if(f())return;await new Promise(r=>setTimeout(r,20));}assert.fail('UI state timed out');};const $=s=>w.document.querySelector(s);
+ for(const file of ['market-ui','username','wallet','bounty','rewarded-ad','spin-ad','privacy','season','app'])w.eval(readFileSync(new URL(`../public/${file}.js`,import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/export (async )?function /g,'$1function '));
+ const wait=async f=>{for(let i=0;i<150;i++){if(f())return;await new Promise(r=>setTimeout(r,20));}assert.fail('UI state timed out '+w.document.querySelector('#toast').textContent);};const $=s=>w.document.querySelector(s);
  await wait(()=>!$('#onboarding').hidden);assert.equal($('main').hidden,true);
  const onboarding=$('#identity-form');assert(onboarding.elements.username);assert(!onboarding.elements.discord);
  onboarding.elements.fullName.value='Test User';onboarding.elements.email.value='user@example.com';onboarding.elements.twitter.value='test_user';onboarding.elements.privacyAcknowledged.checked=true;
@@ -22,6 +22,10 @@ test('full app boots, gates onboarding, navigates, claims daily, shows activity 
  assert(!/2026|2027|January|November|April|Q[1-4]/.test($('#roadmap').textContent));
  assert.equal($('[data-social-task="x-follow-pruvo"]').textContent.includes('@pruvo_app'),true);
  assert($('[data-social-task="telegram-join-pruvo"]'));
+ await wait(()=>!$('.snow-banner').hidden);
+ $('.snow-banner').click();await wait(()=>$('#winter-content [data-w="join"]'));
+ $('#winter-content [data-w="join"]').click();await wait(()=>!$('.profile-boxes').hidden);
+ assert(!$('#christmas').hidden);w.tab('home');
  $('.home-spin-prompt').click();assert.equal($('#spin').hidden,false);
  w.tab('tasks');$('#task-daily-claim').click();await wait(()=>$('#daily').textContent.includes('claimed'));assert.equal($('#balance').textContent,'2,600');
  $('[data-filter="daily"]').click();assert.equal($('#task-daily-group').hidden,false);assert.equal($('#task-social-group').hidden,true);assert.equal($('#task-knowledge-group'),null);

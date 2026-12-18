@@ -206,11 +206,35 @@ async function broadcastPanel(){
  }catch(error){if(panel.isConnected)panel.innerHTML=`<p role="alert">${esc(error.message)}</p>`;}
 }
 
+async function winterReviews(panel){
+ const host=document.createElement('section');panel.prepend(host);
+ try{
+  const {rows,url}=await api('christmas');
+  if(!host.isConnected)return;
+  host.innerHTML=`<h2>Christmas Challenge</h2><article class="card">
+   <form><label>Partner signup link<input type="url" name="url" value="${esc(url)}" placeholder="https://"></label><button>Save link</button></form>
+   <h3>Invite codes · ${rows.length} under review</h3>
+   <p>Verify signup and KYC with the partner before approval. Approval issues one bonus box.</p>
+   ${rows.map((r,i)=>`<div class="card"><strong>@${esc(r.username)}</strong> · <code>${esc(r.original_code)}</code>
+    <p>${new Date(r.submitted).toUTCString()}</p><button data-row="${i}" value="approved">Approve</button> <button data-row="${i}" value="rejected">Reject</button></div>`).join('')}</article>`;
+  host.querySelector('form').onsubmit=e=>{
+   e.preventDefault();const f=e.currentTarget;
+   action(f.querySelector('button'),async()=>{await api('christmas',formData(f));await challengePanel();});
+  };
+  for(const b of host.querySelectorAll('[data-row]'))b.onclick=()=>{
+   const {uid,submitted,username}=rows[b.dataset.row];
+   if(b.value==='approved'&&!confirm('Confirm verified signup and KYC for @'+username+' and award the bonus box?'))return;
+   action(b,async()=>{await api('christmas',{uid,submitted,review:b.value});await challengePanel();});
+  };
+ }catch(e){host.textContent='Christmas reviews · '+e.message;}
+}
+
 async function challengePanel(page=1,submissionsPage=1){
  const panel=$('#panel');panel.innerHTML='<p>Loading challenge…</p>';
  try{const c=await api('challenge?'+new URLSearchParams({page,submissionsPage}));if(!panel.isConnected||section!=='challenge')return;
  panel.innerHTML=`<h2>Pruvo Challenge</h2><article class="card"><p>30 November 2026, 00:00 UTC – 10 December 2026, 18:30 UTC · 1 TON per participant · 10,000 places</p><p>Withdrawals require Admin approval, treasury wallet signing and on-chain confirmation. Track actual payment status in TON withdrawals.</p><p>Requirements: 7 check-in days, 7 days with 5 spins, 5 referrals and 3 qualified friends. Each qualified friend needs 3 check-in days, 10 spins and verified Partner signup.</p></article><form id="challenge-partner-settings" class="card"><h3>Partner signup task</h3><p>Admin can update the task name and HTTPS link even after submissions begin. Existing signup reviews and qualification records stay unchanged. Verify signup against the Partner’s actual registration records; a code submission is not proof.</p>${field('title','Partner name','text',c.partner?.title||'')}${field('url','Partner signup URL','url',c.partner?.url||'')}<button>Save task changes</button></form><h3>Signup verification · ${c.submissionCount} submissions</h3><div class="section-head"><button id="submissions-prev" ${c.submissionPage<=1?'disabled':''}>Previous reviews</button><span>Page ${c.submissionPage} / ${c.submissionPages}</span><button id="submissions-next" ${c.submissionPage>=c.submissionPages?'disabled':''}>Next reviews</button></div>${c.submissions.map(r=>`<article class="card"><h3>${esc(memberName(r))}</h3><p>Code: ${esc(r.code)} · ${esc(r.status)}</p>${r.status==='pending'?`<form data-challenge-review="${esc(r.user_id)}"><label>Result<select name="status"><option value="verified">Verified signup</option><option value="rejected">Rejected</option></select></label>${field('note','Evidence reference / review reason')}<button>Save verification</button></form>`:''}</article>`).join('')||'<p>No Partner codes submitted yet.</p>'}<h3>Joined participants · ${c.participantCount}</h3><section class="card" id="challenge-participants"><p>Actual challenge enrollment · Times in UTC</p>${c.participants.map(u=>`<article><h4>${esc(memberName(u))}</h4><button data-participant="${esc(u.user_id)}">View progress ↗</button><p>User ID: ${esc(u.user_id)}<br>Joined: ${auditDate(u.joined_at)}<br>Partner signup: ${esc(u.partner_status||'Not submitted')}</p></article>`).join('')||'<p>No participants have joined yet.</p>'}<p>Page ${c.participantPage} of ${c.participantPages}</p><button id="challenge-prev" ${c.participantPage<=1?'disabled':''}>Previous</button> <button id="challenge-next" ${c.participantPage>=c.participantPages?'disabled':''}>Next</button></section><h3>Registered interest · ${c.interestCount}</h3><details class="card"><summary>Latest registrations</summary>${c.interestedUsers.map(u=>`<p>${esc(memberName(u))} · ${auditDate(u.created_at)}</p>`).join('')||'<p>No registrations yet.</p>'}</details>`;
  panel.querySelectorAll('[data-participant]').forEach(b=>b.onclick=()=>challengeMember(b.dataset.participant));
+ winterReviews(panel);
  $('#submissions-prev').onclick=()=>challengePanel(c.participantPage,c.submissionPage-1);
  $('#submissions-next').onclick=()=>challengePanel(c.participantPage,c.submissionPage+1);
  $('#challenge-prev').onclick=()=>challengePanel(c.participantPage-1,c.submissionPage);

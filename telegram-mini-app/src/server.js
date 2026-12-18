@@ -6,6 +6,7 @@ import {reminderReport} from './reminder-reports.js';
 import {queueChallengeReminders} from './challenge-reminders.js';
 import {operationsReport} from './operations.js';
 import {queueCheckinReminders,verifyReminderCron} from './checkin-reminders.js';
+import {Christmas} from './christmas.js';
 import {Challenge,CHALLENGE} from './challenge.js';
 import {Broadcasts} from './broadcasts.js';
 import {listSocialTasks,saveSocialTask,socialAction} from './social-tasks.js';
@@ -118,7 +119,8 @@ export async function createApp({
   const broadcasts=new Broadcasts(store,market,{botToken,origin,fetcher});
   try{await broadcasts.initialize();}catch(error){await store.close();throw error;}
   const challenge=new Challenge(store);
-  try{await challenge.initialize();}catch(error){await store.close();throw error;}
+  const christmas=new Christmas(store,{preview:sandbox,live:tonWithdrawals});
+  try{await challenge.initialize();await christmas.initialize();}catch(error){await store.close();throw error;}
   const userAudit=new UserAudit(store,market);
   try{await userAudit.initialize();}catch(error){await store.close();throw error;}
   await migrateNotificationDefaults(store);
@@ -242,6 +244,8 @@ export async function createApp({
             if(path==='/api/portal/dashboard'&&req.method==='GET')return json(res,200,{role:'admin',mustChangePassword:true});
             throw new HttpError(403,'Change your temporary password first.');
           }
+          if(path==='/api/portal/christmas'&&['GET','POST'].includes(req.method))
+            return json(res,200,await christmas.admin(actor,req.method==='POST'?await body(req):undefined));
           if(path==='/api/portal/social-tasks'){
             if(actor.role!=='admin')throw new HttpError(403,'Admin access required.');
             if(req.method==='GET')return json(res,200,{tasks:await listSocialTasks(store,true)});
@@ -342,6 +346,9 @@ export async function createApp({
         activityRecord={uid,method:req.method,path,ip:clientIP(req,vercel),agent:String(req.headers['user-agent']||'')};
         await recordActivity(store,uid);
         await market.visit(uid);
+        if(req.method==='GET'&&path==='/api/christmas')return json(res,200,await christmas.run(uid));
+        if(req.method==='POST'&&/^\/api\/christmas\/(join|submit|open|visit|confirm)$/.test(path))
+          return json(res,200,await christmas.run(uid,path.split('/').pop(),await body(req)));
         if(req.method==='GET'&&path==='/api/ton-reward')return json(res,200,await withdrawals.status(uid));
         if(req.method==='POST'&&path==='/api/ton-withdrawal'){return json(res,200,await withdrawals.request(uid,await body(req)));}
         if(req.method==='GET'&&path==='/api/challenge/interest')return json(res,200,await challenge.interestStatus(uid));
