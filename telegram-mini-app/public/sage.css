@@ -43,7 +43,21 @@
 #spin-wheel :is(.n1,.n3,.n5){color:#1c281b}
 #spin .spin-action-bar{bottom:calc(82px + env(safe-area-inset-bottom))}
 #rank-top .rank-podium .rank-champion{border-color:color-mix(in srgb,var(--metal) 42%,transparent)}
-#leaderboard .rank-personal{background:linear-gradient(110deg,#88a26245,#9abd6322),var(--surface)}
+/* Pair the personal rank surface with its own foreground and relief. */
+#leaderboard .rank-personal{
+ --rank-detail:#dbe6d2;--rank-highlight:#e0f6be;
+ background:linear-gradient(110deg,#394532,#29332a);color:#fff;
+ box-shadow:inset 0 1px #ffffff35,0 4px 0 -1px #19221a,0 12px 18px -12px #000b
+}
+[data-theme=light] #leaderboard .rank-personal{
+ --rank-detail:#44533c;--rank-highlight:#315710;
+ background:linear-gradient(110deg,#eef6e3,#dcecc9);color:#182014;
+ box-shadow:inset 0 1px #fff,0 4px 0 -1px #b7c8aa,0 12px 18px -12px #0004
+}
+#leaderboard .rank-personal small{color:var(--rank-detail);font-size:10px;font-weight:600;letter-spacing:.1em}
+#leaderboard .rank-personal>div>strong{font-size:15px}
+#leaderboard .rank-personal>div>span{color:var(--rank-detail);font-size:13px}
+#leaderboard .rank-personal-number{color:var(--rank-highlight);font-size:22px;text-shadow:none;font-variant-numeric:tabular-nums}
 #profile .profile-boxes,.snow-row{display:flex;align-items:center;justify-content:space-between;color:var(--ink);background:var(--surface);border-radius:15px;padding:15px;border:1px solid var(--line);width:100%;text-align:left}
 #profile .profile-boxes{margin:12px 0}
 #profile .profile-boxes[hidden]{display:none}
