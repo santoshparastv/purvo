@@ -597,6 +597,12 @@ async function loadChallenge(){
 function renderChallenge(c){
  ++interestRequest;
  updateInterestHome({...c.interest,phase:c.phase,joined:c.joined,enrollmentClosed:c.enrollmentClosed});
+ if(c.phase==='ended'){
+  const result=c.requirementsMet?'You qualified for 1 TON. Check your reward and withdrawal status in Wallet.':c.joined?'You didn’t qualify for this challenge. Thanks for taking part.':'Registration and qualification have closed.';
+  $('#challenge-content').innerHTML='<article class="challenge-step"><span class="kicker">ENDED · 17 DEC 2026</span><h2>Challenge closed</h2><p>'+result+'</p>'+(c.requirementsMet?'<button class="primary" id="challenge-wallet">Open Wallet</button>':'')+'</article>';
+  if(c.requirementsMet)$('#challenge-wallet').onclick=()=>tab('wallet');
+  return;
+ }
  const p=c.progress,rows=[['Daily check-in',p.checkins,7,'Claim daily tPRU on 7 different UTC days.','home'],['Daily spins',p.spinDays,7,'Complete all 5 spins on each of 7 different UTC days.','spin'],['Invite friends',p.referrals,5,'5 new friends must register through your referral link during the challenge.','frens'],['Qualified friends',p.qualified,3,'Each friend needs a completed profile, 3 check-in days and 10 spins total.','frens']];
  const canJoin=c.phase==='upcoming'?!!c.interest&&!c.interest.interested:c.phase==='active'&&!c.enrollmentClosed&&!!c.partner&&c.remaining>0;
  const completed=rows.filter(([,n,target])=>n>=target).length;
@@ -618,8 +624,9 @@ async function refreshChallengeInterest(){
 }
 function updateInterestHome(state){
  const card=$('.challenge-home'),badge=$('#challenge-interest-saved');
- card.hidden=false;badge.hidden=true;
- const label=state.joined?(state.phase==='ended'?'View Your Progress':'Complete Your Tasks'):state.phase==='upcoming'?(state.interested?'Interest registered ✓':'Register Interest'):state.enrollmentClosed||state.phase==='ended'?'View Challenge':'Join Challenge';
+ card.hidden=state.phase==='ended';badge.hidden=true;
+ if(card.hidden)return;
+ const label=state.joined?'Complete Your Tasks':state.phase==='upcoming'?(state.interested?'Interest registered ✓':'Register Interest'):state.enrollmentClosed?'View Challenge':'Join Challenge';
  card.querySelector('button').innerHTML=label+' <span>↗</span>';
 }
 function renderChallengeInterest(state){

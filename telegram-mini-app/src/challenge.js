@@ -20,7 +20,7 @@ export class Challenge {
   const day=new Date(this.s.now()).toISOString().slice(0,10);
   const daily=!!await this.db.prepare('SELECT 1 FROM ledger WHERE event_key=?').get(`daily:${uid}:${day}`);
   const social=await socialStatus(this.s,uid),pending=socialTasks.filter(t=>!social.completedSocialTaskIds.includes(t.id)).map(t=>({id:t.id,title:t.title}));
-  return {joined,enrollmentClosed:this.s.now()>=CHALLENGE.enrollmentEnd,interested:!!saved,registeredAt:saved?.created_at||null,dailyComplete:daily,pendingSocial:pending,canRegister:daily&&!pending.length,opensAt:CHALLENGE.start,phase:this.s.now()<CHALLENGE.start?'upcoming':this.s.now()>=CHALLENGE.end?'ended':'active'};
+  return {joined,enrollmentClosed:this.s.now()>=CHALLENGE.enrollmentEnd,interested:!!saved,registeredAt:saved?.created_at||null,dailyComplete:daily,pendingSocial:pending,canRegister:this.s.now()<CHALLENGE.start&&daily&&!pending.length,opensAt:CHALLENGE.start,phase:this.s.now()<CHALLENGE.start?'upcoming':this.s.now()>=CHALLENGE.end?'ended':'active'};
  }
  async registerInterest(uid){
   await this.s.requireOnboarding(uid);
@@ -51,11 +51,12 @@ export class Challenge {
    (SELECT COUNT(*) FROM ledger l WHERE l.user_id=u.id AND l.type='spin' AND l.created_at>=? AND l.created_at<?) AS spins,
    (SELECT status FROM challenge_signups s WHERE s.campaign=? AND s.user_id=u.id) AS partner_status
    FROM users u LEFT JOIN accounts a ON a.user_id=u.id WHERE u.referrer_id=? AND u.kind='telegram' AND u.created_at>=? AND u.created_at<?`).all(CHALLENGE.start,CHALLENGE.end,CHALLENGE.start,CHALLENGE.end,CHALLENGE.id,uid,CHALLENGE.start,CHALLENGE.end);
-  const qualified=friends.filter(f=>f.completed_at&&f.checkins>=3&&f.spins>=10).length;
+  const qualifies=f=>!!f.completed_at&&Number(f.completed_at)<CHALLENGE.end&&f.checkins>=3&&f.spins>=10;
+  const qualified=friends.filter(qualifies).length;
   const approval=await this.db.prepare('SELECT reward_ton FROM challenge_reward_approvals WHERE campaign=? AND user_id=?').get(CHALLENGE.id,uid);
   const adminApproved=!!entry&&Number(entry.joined_at)<CHALLENGE.enrollmentEnd&&Number(approval?.reward_ton)===CHALLENGE.reward;
   const requirementsMet=!!entry&&Number(entry.joined_at)<CHALLENGE.enrollmentEnd&&(adminApproved||own.checkins>=7&&own.spinDays>=7&&friends.length>=5&&qualified>=3);
-  return {...CHALLENGE,enrollmentClosed:now>=CHALLENGE.enrollmentEnd,interest:await this.interestStatus(uid),phase:now<CHALLENGE.start?'upcoming':now>=CHALLENGE.end?'ended':'active',joined:!!entry,remaining:Math.max(0,CHALLENGE.pool-Number(count.n)),progress:{...own,referrals:friends.length,qualified},partner:partner||null,signup:signup||null,requirementsMet,adminApproved,payoutReady:false,status:adminApproved?'Qualified · admin approved':requirementsMet?'Qualified':entry?(now>=CHALLENGE.end?'Challenge ended · requirements incomplete':'In progress'):'Not joined',friends:friends.slice(0,100).map(f=>({username:f.username||'Member',displayName:displayName(f),checkins:Number(f.checkins),spins:Number(f.spins),partner:f.partner_status||'required',qualified:!!f.completed_at&&f.checkins>=3&&f.spins>=10}))};
+  return {...CHALLENGE,enrollmentClosed:now>=CHALLENGE.enrollmentEnd,interest:await this.interestStatus(uid),phase:now<CHALLENGE.start?'upcoming':now>=CHALLENGE.end?'ended':'active',joined:!!entry,remaining:Math.max(0,CHALLENGE.pool-Number(count.n)),progress:{...own,referrals:friends.length,qualified},partner:partner||null,signup:signup||null,requirementsMet,adminApproved,payoutReady:false,status:adminApproved?'Qualified · admin approved':requirementsMet?'Qualified':entry?(now>=CHALLENGE.end?'Challenge ended · requirements incomplete':'In progress'):'Not joined',friends:friends.slice(0,100).map(f=>({username:f.username||'Member',displayName:displayName(f),checkins:Number(f.checkins),spins:Number(f.spins),partner:f.partner_status||'required',qualified:qualifies(f)}))};
  }
  async join(uid){
   await this.s.requireOnboarding(uid);
