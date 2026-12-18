@@ -1,3 +1,4 @@
+import {createHmac} from 'node:crypto';
 import {drain,wake} from './telegram-expiry.js';
 import {EarnedTonWithdrawals} from './ton-earnings.js';
 import {TonWithdrawals} from './ton-withdrawals.js';
@@ -155,7 +156,9 @@ export async function createApp({
     const setCookie = token => res.setHeader('Set-Cookie', `pruvo_session=${token}; HttpOnly; SameSite=${expected.protocol==='https:'?'None':'Strict'}; Path=/; Max-Age=${token ? 604800 : 0}${expected.protocol === 'https:' ? '; Secure' : ''}`);
     try {
       if(new URL(req.url,expectedOrigin).pathname==='/api/cron/telegram-expiry'){
-        verifyReminderCron(req.headers.authorization,cronSecret);
+        if(req.headers['x-pruvo-expiry']&&botToken){
+          verifyReminderCron('Bearer '+req.headers['x-pruvo-expiry'],createHmac('sha256',botToken).update('pruvo:expiry-only:v1').digest('hex'));
+        }else verifyReminderCron(req.headers.authorization,cronSecret);
         if(!botToken||process.env.VERCEL_ENV!=='production')throw new HttpError(403,'Unavailable');
         const processed=await drain(store.db,botToken);
         const buckets=await store.db.prepare('SELECT DISTINCT CAST(due_at/60000 AS BIGINT) AS bucket FROM telegram_expiry WHERE state=0 AND due_at>? ORDER BY bucket LIMIT 100').all(store.now());
