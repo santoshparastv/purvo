@@ -4,9 +4,13 @@ import {readFileSync} from 'node:fs';
 import {once} from 'node:events';
 import {JSDOM} from 'jsdom';
 import {createApp} from '../src/server.js';
+import {socialReviews,installSocialTasks} from '../src/social-tasks.js';
+import {Market} from '../src/market.js';
 import {complete} from './helpers.js';
 test('full app boots, gates onboarding, navigates, claims daily, shows activity and signs out',async t=>{
  const {server,store}=await createApp({now:()=>Date.UTC(2026,11,19,12)});server.listen(0,'127.0.0.1');await once(server,'listening');
+ await store.db.prepare('INSERT INTO social_task_catalog VALUES(?,?,?,?,?,?,?,?)').run('signup','Signup bonus in Zulti','Sign up and post on X','https://zulti.com/','↗',2000,1,1);
+ await installSocialTasks(store);
  const origin=`http://127.0.0.1:${server.address().port}`,dom=new JSDOM(readFileSync(new URL('../public/index.html',import.meta.url),'utf8'),{url:origin,runScripts:'outside-only',pretendToBeVisual:true}),w=dom.window;
  t.after(async()=>{destroy();server.closeAllConnections();await new Promise(r=>server.close(r));await store.close();});
  const destroy=w.close.bind(w);
@@ -42,5 +46,16 @@ test('full app boots, gates onboarding, navigates, claims daily, shows activity 
  $('[data-social-task="x-follow-pruvo"]').click();assert.equal($('#social-claim').disabled,true);w.close();
  for(const tab of ['tasks','spin','frens','leaderboard','profile','settings','sponsored','rewards','bounty','roadmap','home']){w.tab(tab);assert.equal($('#'+tab).hidden,false);assert.equal(w.document.querySelectorAll('section.page:not([hidden])').length,1);}
  w.tab('profile');$('#profile-history').click();await wait(()=>$('#sheet').textContent.includes('Daily claim'));assert.match($('#sheet').textContent,/latest 50 transactions/);w.close();
+ w.tab('tasks');$('[data-filter="social"]').click();$('[data-social-task="signup"]').click();
+ assert($('#social-code-form'));assert.equal($('#social-claim'),null);
+ $('#social-code').value='Code-1';$('#social-code-form').requestSubmit();
+ await wait(()=>$('#review-refresh'));assert.equal($('#social-claim'),null);
+ const market=new Market(store),admin={role:'admin'};
+ const [proof]=await socialReviews(store,market,admin);
+ await socialReviews(store,market,admin,{id:proof.id,status:'approved'});
+ $('#review-refresh').click();await wait(()=>$('#social-claim'));
+ assert.match($('#social-claim').textContent,/Claim/);
+ $('#social-claim').click();await wait(()=>$('#balance').textContent==='5,100');
+ w.tab('profile');
  $('#sign-out').click();$('#confirm-sign-out').click();await wait(()=>!$('#signed-out').hidden);assert.equal($('main').hidden,true);assert.equal($('#redemption-list').textContent,'');
 });

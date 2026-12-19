@@ -323,24 +323,94 @@ function renderAccount() {
 
 $('#task-daily-claim').onclick=()=>$('#daily').click();
 function showSocialTask(task) {
-  if(!requireProfile())return;
+  if(!requireProfile()||!task)return;
+  const review=profile.socialReviews?.[task.id], gated=task.inviteRequired||!!review;
   const done=profile.completedSocialTaskIds?.includes(task.id);
-  sheet(`<span class="kicker">SOCIAL TASK</span><h2>${escapeHTML(task.title)}</h2><p>${escapeHTML(task.description)}</p><strong>+${task.reward} tPRU · One-time reward</strong><p class="practice-note">Open the task, complete it, then return here to claim. Completion is self-declared; we do not automatically verify social actions.</p><button class="secondary" id="social-open">Open task ↗</button><button class="primary" id="social-claim" ${done||!profile.startedSocialTaskIds?.includes(task.id)?'disabled':''}>${done?'Completed ✓':`I completed it · Claim ${task.reward} tPRU`}</button><p id="social-feedback" class="form-feedback" role="status"></p>`);
-  $('#social-open').onclick=async()=>{
-    const button=$('#social-open');button.disabled=true;
-    const tg=window.Telegram?.WebApp;
-    if(!tg?.openLink&&!tg?.openTelegramLink)window.open(task.url,'_blank','noopener,noreferrer');
+  const started=profile.startedSocialTaskIds?.includes(task.id);
+  const status=done?'claimed':review?.status||'new';
+  const reward=Number(review?.reward??task.reward).toLocaleString('en-US');
+  const label=gated?'Invite verification':'Social task';
+  const open=`<button class="secondary task-link" id="social-open">Open task <span>↗</span></button>`;
+  let content='';
+  if(!gated){
+    content=`${open}<p class="task-hint">Complete the action, then confirm here. This task uses self-confirmation.</p>
+      <button class="primary" id="social-claim" ${done||!started?'disabled':''}>${done?'Completed ✓':'Confirm & claim'}</button>`;
+  }else if(done){
+    content='<p class="task-message">✓ Your invite code was verified. Reward claimed.</p>';
+  }else if(status==='pending'){
+    content=`<div class="task-message"><strong>Under review</strong><p>Your code has been submitted. Claim will appear here after approval.</p></div>
+      <button class="secondary" id="review-refresh">Refresh status</button>`;
+  }else if(status==='approved'){
+    content=`<p class="task-message">✓ Approved · Invite code verified</p><button id="social-claim" class="primary">${review.credited?'Confirm verified progress':'Claim '+reward+' tPRU'}</button>`;
+  }else{
+    content=`${open}<form id="social-code-form">
+      <label for="social-code">Your invite code</label>
+      <input id="social-code" name="code" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Enter your invite code" minlength="3" maxlength="64" required>
+      <p class="task-hint">${status==='rejected'?'Previous code rejected. Check your code and submit again.':review?.credited?'Admin approval required.':'Once approved, claim your reward here.'}</p>
+      <button class="primary">Submit for review</button></form>`;
+  }
+  sheet(`<section class="task-action">
+    <div class="task-meta"><span class="task-glyph" aria-hidden="true">${escapeHTML(task.icon)}</span><span>${label}</span></div>
+    <h2>${escapeHTML(task.title)}</h2><p>${escapeHTML(task.description)}</p>
+    <div class="task-payout"><span>${review?.credited||done?'Already credited':'One-time reward'}</span><strong>+${reward} tPRU</strong></div>
+    ${review?.credited&&!done?'<p class="task-hint">Verify for challenge progress. Your previous reward stays in your balance.</p>':''}
+    ${content}<p id="social-feedback" role="status"></p></section>`);
+  const panel=$('.task-action'),feedback=$('#social-feedback');
+  let checking=false;
+  async function updateStatus(manual=false){
+    if(checking||document.hidden||!panel.isConnected)return;
+    checking=true;
     try{
-      const result=await api('/social/start',{taskId:task.id});render(result.profile);
+      const result=await api('/me');
+      if(!panel.isConnected||!$('#sheet').open)return;
+      const fresh=result.profile.socialReviews?.[task.id];
+      if((fresh?.status||'new')!==status||!!fresh?.credited!==!!review?.credited){
+        render(result.profile);showSocialTask(task);
+      }else if(manual)feedback.textContent='Still under review';
+    }catch(e){if(manual)feedback.textContent=e.message;}
+    finally{checking=false;}
+  }
+  if(gated&&!done){
+    updateStatus();
+    if(status==='pending'){
+      $('#review-refresh').onclick=()=>updateStatus(true);
+      const poll=setInterval(updateStatus,15000);
+      sheetCleanup=()=>clearInterval(poll);
+    }
+  }
+  const link=$('#social-open');
+  if(link)link.onclick=async()=>{
+    link.disabled=true;
+    const tg=window.Telegram?.WebApp;
+    try{
       if(task.url.startsWith('https://t.me/')&&tg?.openTelegramLink)tg.openTelegramLink(task.url);
       else if(tg?.openLink)tg.openLink(task.url);
-      if($('#social-claim'))$('#social-claim').disabled=!!profile.completedSocialTaskIds?.includes(task.id);
-    }catch(e){if($('#social-feedback'))$('#social-feedback').textContent=e.message;}finally{button.disabled=false;}
+      else window.open(task.url,'_blank','noopener,noreferrer');
+      const result=await api('/social/start',{taskId:task.id});
+      render(result.profile);
+      if(!gated&&panel.isConnected)$('#social-claim').disabled=!!result.profile.completedSocialTaskIds?.includes(task.id);
+    }catch(e){feedback.textContent=e.message;}finally{link.disabled=false;}
   };
-  $('#social-claim').onclick=async()=>{
-    const button=$('#social-claim');button.disabled=true;
-    try{const result=await api('/social/claim',{taskId:task.id,confirmed:true});render(result.profile);close();toast(result.awarded?`+${result.awarded} tPRU claimed`:'Reward already claimed');}
-    catch(e){if($('#social-feedback'))$('#social-feedback').textContent=e.message;button.disabled=false;}
+  const form=$('#social-code-form');
+  if(form)form.onsubmit=async e=>{
+    e.preventDefault();
+    const submit=form.querySelector('button');
+    submit.disabled=true;
+    try{
+      const result=await api('/social/submit',{taskId:task.id,code:form.elements.code.value.trim()});
+      render(result.profile);
+      if(panel.isConnected&&$('#sheet').open)showSocialTask(task);
+    }catch(e){feedback.textContent=e.message;submit.disabled=false;}
+  };
+  const claim=$('#social-claim');
+  if(claim)claim.onclick=async()=>{
+    claim.disabled=true;
+    try{
+      const result=await api('/social/claim',{taskId:task.id,confirmed:true});
+      render(result.profile);
+      if(panel.isConnected)close();
+      toast(result.awarded?'+'+result.awarded+' tPRU claimed':'Verified · Reward already credited');
+    }catch(e){feedback.textContent=e.message;claim.disabled=false;}
   };
 }
 
@@ -364,7 +434,9 @@ function renderTasks() {
   $('#task-social-group').hidden=!((all||taskFilter==='social'||completed)&&social.length);
   $('#task-social-list').innerHTML=social.map(t=>{
     const done=profile.completedSocialTaskIds?.includes(t.id);
-    return `<button class="task social-task ${done?'task-is-done':''}" data-social-task="${escapeHTML(t.id)}"><span class="task-icon">${escapeHTML(t.icon)}</span><span class="task-copy"><strong>${escapeHTML(t.title)}</strong><small>${done?'Completed · Reward claimed':escapeHTML(t.description)}</small></span><span class="task-end"><strong>${done?'✓':'+'+t.reward}</strong><small>${done?'Completed':'tPRU ↗'}</small></span></button>`;
+    const review=profile.socialReviews?.[t.id];
+    const caption={pending:'Under review',approved:review?.credited?'Approved · Confirm progress':'Approved · Claim now',rejected:'Rejected · Resubmit code',new:'Invite code required'}[review?.status];
+    return `<button class="task social-task ${done?'task-is-done':''}" data-social-task="${escapeHTML(t.id)}"><span class="task-icon">${escapeHTML(t.icon)}</span><span class="task-copy"><strong>${escapeHTML(t.title)}</strong><small>${done?'Completed · Reward claimed':caption||escapeHTML(t.description)}</small></span><span class="task-end"><strong>${done?'✓':review?.credited?'↗':'+'+(review?.reward??t.reward)}</strong><small>${done?'Completed':review?.credited?'Verify':'tPRU ↗'}</small></span></button>`;
   }).join('');
   document.querySelectorAll('[data-social-task]').forEach(b=>b.onclick=()=>showSocialTask(config.socialTasks.find(t=>t.id===b.dataset.socialTask)));
   $('#task-sponsor-soon').hidden=!all;

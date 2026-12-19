@@ -363,12 +363,32 @@ async function remindersPanel(date=new Date().toISOString().slice(0,10),statusFi
 async function socialTasksPanel(){
  const panel=$('#panel');panel.innerHTML='<p>Loading tasks…</p>';
  try{
- const {tasks}=await api('social-tasks');if(!panel.isConnected||section!=='social-tasks')return;
- const form=t=>`<form class="card social-editor" data-social-id="${esc(t.id||'')}"><h2>${t.id?'Task #'+t.position:'New social task'}</h2><label>Title<input name="title" required maxlength="90" value="${esc(t.title||'')}"></label><label>Description<input name="description" required maxlength="300" value="${esc(t.description||'')}"></label><label>Task link<input name="url" type="url" required maxlength="2000" placeholder="https://" value="${esc(t.url||'')}"></label><div class="social-editor-fields"><label>Display order<input name="position" type="number" min="1" max="${tasks.length+(t.id?0:1)}" step="1" required value="${t.position||tasks.length+1}"></label><label>Icon<select name="icon">${['𝕏','↗','◎','◈'].map(x=>`<option${x===t.icon?' selected':''}>${x}</option>`).join('')}</select></label><label>tPRU reward<input name="reward" type="number" min="1" max="1000000" required value="${t.reward||500}"></label><label>Status<select name="active"><option value="true"${t.active!==0?' selected':''}>Active</option><option value="false"${t.active===0?' selected':''}>Paused</option></select></label></div><div class="social-card-preview"></div><button type="submit">${t.id?'Save changes':'Create task'}</button></form>`;
- panel.innerHTML='<p>Set Display order: 1 appears first, 2 second, and so on. Moving a task shifts the others automatically. Paused tasks keep their position but are hidden from users. Edit links or publish new cards to the Mini App. Existing claims stay recorded. These tasks use participant confirmation, not automatic social verification.</p><div class="social-editors">'+[{},...tasks].map(form).join('')+'</div>';
+ const {tasks,reviews=[]}=await api('social-tasks');if(!panel.isConnected||section!=='social-tasks')return;
+ const form=t=>`<form class="card social-editor" data-social-id="${esc(t.id||'')}"><h2>${t.id?'Task #'+t.position:'New social task'}</h2><label>Title<input name="title" required maxlength="90" value="${esc(t.title||'')}"></label><label>Description<input name="description" required maxlength="300" value="${esc(t.description||'')}"></label><label>Task link<input name="url" type="url" required maxlength="2000" placeholder="https://" value="${esc(t.url||'')}"></label><div class="social-editor-fields"><label>Display order<input name="position" type="number" min="1" max="${tasks.length+(t.id?0:1)}" step="1" required value="${t.position||tasks.length+1}"></label><label>Icon<select name="icon">${['𝕏','↗','◎','◈'].map(x=>`<option${x===t.icon?' selected':''}>${x}</option>`).join('')}</select></label><label>tPRU reward<input name="reward" type="number" min="1" max="1000000" required value="${t.reward||500}"></label><label>Status<select name="active"><option value="true"${t.active!==0?' selected':''}>Active</option><option value="false"${t.active===0?' selected':''}>Paused</option></select></label></div><label>Verification<select name="inviteRequired">${t.inviteRequired?'':'<option value="false">Participant confirmation</option>'}<option value="true"${t.inviteRequired?' selected':''}>Invite code + admin approval</option></select></label><div class="social-card-preview"></div><button type="submit">${t.id?'Save changes':'Create task'}</button></form>`;
+ panel.innerHTML='<p>Set Display order: 1 appears first, 2 second, and so on. Moving a task shifts the others automatically. Paused tasks keep their position but are hidden from users. Edit links or publish new cards to the Mini App. Existing claims stay recorded. Select invite code review for signups that need admin approval. Once enabled, verification stays required for this task.</p><div class="social-editors">'+[{},...tasks].map(form).join('')+'</div>';
+  const queue=document.createElement('section');
+ queue.className='card invite-queue';
+ queue.innerHTML=`<h2>Invite codes · ${reviews.length} under review</h2>
+  <p>Check each signup and invite code before approving. The user can claim once after approval.</p>
+  ${reviews.map((r,i)=>`<article class="proof-row"><div><strong>${esc(tasks.find(t=>t.id===r.task_id)?.title||r.task_id)}</strong>
+    <p>@${esc(r.username)} · ${esc(r.public_id)} · ${new Date(r.submitted_at).toUTCString()}</p>
+    <code>${esc(r.code)}</code></div><div><button data-proof="${i}" value="approved">Approve</button>
+    <button data-proof="${i}" value="rejected">Reject</button></div></article>`).join('')||'<p>No pending codes.</p>'}`;
+ panel.prepend(queue);
+ for(const button of queue.querySelectorAll('[data-proof]'))button.onclick=()=>{
+  const r=reviews[button.dataset.proof];
+  if(!confirm(button.textContent+' the invite code for @'+r.username+'?'))return;
+  action(button,async()=>{
+   await api('social-review',{id:r.id,status:button.value});
+   button.closest('article').remove();
+   const count=queue.querySelectorAll('article').length;
+   queue.querySelector('h2').textContent='Invite codes · '+count+' under review';
+  });
+ };
+
  panel.querySelectorAll('form').forEach(f=>{
  const preview=()=>{const d=formData(f);f.querySelector('.social-card-preview').innerHTML=`<span>${esc(d.icon)}</span><div><strong>${esc(d.title||'Task title')}</strong><small>${esc(d.description||'Task description')}</small></div><b>+${esc(d.reward)}<small>tPRU</small></b>`;};f.oninput=preview;preview();
- f.onsubmit=e=>{e.preventDefault();action(e.submitter,async()=>{const d=formData(f),existing=tasks.find(t=>t.id===f.dataset.socialId);await api('social-tasks',{...d,...(existing?{id:existing.id,revision:existing.revision}:{}),position:Number(d.position),reward:Number(d.reward),active:d.active==='true'});await socialTasksPanel();status('Saved. Mini App cards refresh automatically within 30 seconds.');});};
+ f.onsubmit=e=>{e.preventDefault();action(e.submitter,async()=>{const d=formData(f),existing=tasks.find(t=>t.id===f.dataset.socialId);await api('social-tasks',{...d,inviteRequired:d.inviteRequired==='true',...(existing?{id:existing.id,revision:existing.revision}:{}),position:Number(d.position),reward:Number(d.reward),active:d.active==='true'});await socialTasksPanel();status('Saved. Mini App cards refresh automatically within 30 seconds.');});};
  });
  }catch(error){if(panel.isConnected)panel.textContent=error.message;}
 }

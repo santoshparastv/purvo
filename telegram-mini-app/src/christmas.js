@@ -2,6 +2,13 @@ import {randomInt,randomUUID} from 'node:crypto';
 import {HttpError} from './auth.js';
 import {listSocialTasks} from './social-tasks.js';
 
+// An approved claim counts on its submission day, even if review takes longer.
+// Historical self-claims remain in the points ledger but cannot qualify as proof.
+const activity=`(
+ SELECT user_id,type,created_at FROM ledger l WHERE type IN ('daily','spin','social')
+ AND (type<>'social' OR NOT EXISTS(SELECT 1 FROM social_code_tasks g WHERE l.event_key='social:'||l.user_id||':'||g.task_id))
+ UNION ALL SELECT user_id,'social',submitted_at FROM social_proofs WHERE status='claimed'
+)`;
 export const start=Date.UTC(2026,11,19), end=Date.UTC(2027,0,1);
 const day=86400000;
 const pools={
@@ -190,7 +197,7 @@ export class Christmas{
  async referrals(uid,joined,settings){
   const {start,end}=settings;
   const rows=await this.db.prepare(`SELECT u.id,l.type FROM users u JOIN accounts a ON a.user_id=u.id
-   JOIN ledger l ON l.user_id=u.id WHERE u.referrer_id=? AND u.created_at>=? AND u.created_at<?
+   JOIN ${activity} l ON l.user_id=u.id WHERE u.referrer_id=? AND u.created_at>=? AND u.created_at<?
    AND a.completed_at<? AND l.created_at>=? AND l.created_at<? AND l.type IN ('daily','spin','social')
    AND NOT EXISTS(SELECT 1 FROM winter_boxes b WHERE b.source='friend:'||u.id)`).all(uid,Math.max(joined,start),end,end,start,end);
   for(const [id,events] of Object.entries(Object.groupBy(rows,r=>r.id))){
@@ -223,7 +230,10 @@ export class Christmas{
    state.url=await this.url();
    state.partner=Boolean(state.url);
    const tasks=await listSocialTasks(this.s);
-   const task=tasks.find(t=>t.id===settings.featured)||tasks[today%tasks.length];
+   let task=tasks.find(t=>t.id===settings.featured)||tasks[today%tasks.length];
+   if(task?.inviteRequired&&await this.db.prepare("SELECT 1 FROM social_proofs WHERE user_id=? AND task_id=? AND status='claimed'").get(uid,task.id)){
+    task=tasks.find(t=>!t.inviteRequired);
+   }
    if(action==='submit'){
     const code=String(data.code||'').trim();
     check(state.partner&&(!m.review||m.review==='rejected')&&/^[a-z0-9_-]{3,64}$/i.test(code),'Check your invite code and submission status.');
@@ -234,15 +244,15 @@ export class Christmas{
    state.review=m.review;
    if(action==='open')await this.open(uid,data.id);
    if(action==='visit'||action==='confirm'){
-    check(task&&task.id===data.task,'Refresh today’s social task.');
+    check(task&&!task.inviteRequired&&task.id===data.task,'Refresh today’s social task.');
     if(action==='visit')await this.db.prepare('INSERT INTO winter_social(uid,day_id,task) VALUES(?,?,?) ON CONFLICT(uid,day_id) DO UPDATE SET task=excluded.task').run(uid,today+offset,task.id);
     else check((await this.db.prepare('UPDATE winter_social SET confirmed=? WHERE uid=? AND day_id=? AND task=?').run(now,uid,today+offset,task.id)).changes,'Open today’s task first.');
    }
    const awarded=await this.db.prepare("SELECT source FROM winter_boxes WHERE uid=? AND kind='cycle'").all(uid);
    let first=Math.max(0,Math.floor((m.joined-start)/day));
    for(const box of awarded)first=Math.max(first,Number(box.source.split(':').at(-1))-offset+1);
-   const events=await this.db.prepare("SELECT type,created_at FROM ledger WHERE user_id=? AND created_at>=? AND created_at<? AND type IN ('daily','spin','social')").all(uid,Math.max(start,start+Math.min(today,first)*day),end);
-   const visits=await this.db.prepare('SELECT * FROM winter_social WHERE uid=?').all(uid);
+   const events=await this.db.prepare(`SELECT type,created_at FROM ${activity} events WHERE user_id=? AND created_at>=? AND created_at<?`).all(uid,Math.max(start,start+Math.min(today,first)*day),end);
+   const visits=await this.db.prepare('SELECT * FROM winter_social WHERE uid=? AND task NOT IN (SELECT task_id FROM social_code_tasks)').all(uid);
    for(const v of visits)if(v.confirmed)events.push({type:'social',created_at:v.confirmed});
    const byDay=Object.groupBy(events,e=>Math.floor((e.created_at-start)/day));
    let cycles=awarded.length,streak=cycles&&!settings.repeat?days:0;

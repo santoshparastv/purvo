@@ -9,7 +9,7 @@ import {queueCheckinReminders,verifyReminderCron} from './checkin-reminders.js';
 import {Christmas} from './christmas.js';
 import {Challenge,CHALLENGE} from './challenge.js';
 import {Broadcasts} from './broadcasts.js';
-import {listSocialTasks,saveSocialTask,socialAction} from './social-tasks.js';
+import {listSocialTasks,saveSocialTask,socialAction,socialReviews} from './social-tasks.js';
 import {UserAudit,clientIP} from './user-audit.js';
 import {AdminAuth} from './admin-auth.js';
 import {Analytics} from './analytics.js';
@@ -246,9 +246,10 @@ export async function createApp({
           }
           if(path==='/api/portal/christmas'&&['GET','POST'].includes(req.method))
             return json(res,200,await christmas.admin(actor,req.method==='POST'?await body(req):undefined));
+          if(path==='/api/portal/social-review'&&req.method==='POST')return json(res,200,await socialReviews(store,market,actor,await body(req)));
           if(path==='/api/portal/social-tasks'){
             if(actor.role!=='admin')throw new HttpError(403,'Admin access required.');
-            if(req.method==='GET')return json(res,200,{tasks:await listSocialTasks(store,true)});
+            if(req.method==='GET')return json(res,200,{tasks:await listSocialTasks(store,true),reviews:await socialReviews(store,market,actor)});
             if(req.method==='POST')return json(res,200,await saveSocialTask(store,market,actor,await body(req)));
           }
           if(path==='/api/portal/ton-withdrawals'&&req.method==='GET')return json(res,200,await withdrawals.report(actor));
@@ -437,6 +438,7 @@ export async function createApp({
           if (path === '/api/spin/prepare') return json(res,200,await store.prepareSpin(uid));
           if (path === '/api/spin') return json(res, 200, await store.spin(uid, data, token));
           if (path === '/api/sessions/revoke-others') return json(res, 200, await store.revokeOthers(uid, token));
+          if(path==='/api/social/submit')return json(res,200,await socialAction(store,uid,data,'submit'));
           if(path==='/api/social/start'||path==='/api/social/claim')return json(res,200,await socialAction(store,uid,data,path.endsWith('/claim')));
           if (path === '/api/daily') return json(res, 200, await store.daily(uid));
           if (path === '/api/tasks/start' || path === '/api/quiz/start') return json(res, 200, await store.start(uid, data.questId));

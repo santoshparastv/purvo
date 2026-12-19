@@ -108,3 +108,28 @@ test('Christmas section saves campaign dates, instructions and reward tables wit
  assert.equal(saved.settings.start,Date.UTC(2026,11,18));
  assert.equal(saved.settings.spins,3);assert.equal(saved.settings.odds.cycle[0][0],0.025);
 });
+
+test('social task review shows code to admins and approves the matching submission',async t=>{
+ const dom=new JSDOM(await readFile(new URL('../public/portal.html',import.meta.url),'utf8'),{url:'https://pruvo.example/admin',runScripts:'outside-only'});
+ const w=dom.window;
+ t.after(()=>w.close());w.confirm=()=>true;
+ let decision;
+ w.fetch=async(url,opts)=>{
+  const responses={
+   '/api/portal/dashboard':{role:'admin',campaigns:[]},
+   '/api/portal/social-tasks':{tasks:[{id:'signup',active:1,title:'Signup',reward:2000,inviteRequired:true}],reviews:[{id:'record',task_id:'signup',submitted_at:1,username:'tester',code:'AB-123'}]},
+   '/api/portal/social-review':{ok:true}
+  };
+  if(url.endsWith('/social-review'))decision=JSON.parse(opts.body);
+  return {ok:!!responses[url],json:async()=>responses[url]||{}};
+ };
+ w.eval(await readFile(new URL('../public/portal.js',import.meta.url),'utf8'));
+ const flush=()=>new Promise(r=>setTimeout(r,10));await flush();
+ const find=selector=>w.document.querySelector(selector);
+ find('[data-section="social-tasks"]').click();await flush();
+ assert.equal(find('.proof-row code').textContent,'AB-123');
+ assert.equal(find('[data-social-id="signup"] [name=inviteRequired]').value,'true');
+ find('[data-proof][value=approved]').click();await flush();
+ assert.deepEqual(decision,{id:'record',status:'approved'});
+ assert.equal(find('.proof-row'),null);
+});

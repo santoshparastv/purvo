@@ -62,7 +62,7 @@ export function createSeason({api,tab,sheet,close,toast,escapeHTML:esc,render,pr
    ${!s.active||paused?'':!s.joined?'<button class="primary" data-w="join">Join challenge</button>':next?`<button class="primary" data-w="${next[0]}">${next[4]}</button>`:'<p>All done today ✓</p>'}
    <p class="winter-note">${message}</p>
    <h2>Bonus rewards</h2>
-   ${bonus('partner',esc(s.bonusTitle),s.review==='pending'?'Under review':s.review==='approved'?'Approved ✓':s.review==='rejected'?'Rejected · Check your code':s.joined&&!s.partner?'Coming soon':s.odds?'Up to '+maximum('bonus')+' TON · One time':'One-time partner task','bonus')}
+   ${bonus('partner',esc(s.bonusTitle),s.review==='pending'?'Under review':s.review==='approved'?(s.boxes.some(b=>b.kind==='bonus'&&b.amount===null)?'Approved · Claim now':'Claimed ✓'):s.review==='rejected'?'Rejected · Check your code':s.joined&&!s.partner?'Coming soon':s.odds?'Up to '+maximum('bonus')+' TON · One time':'One-time partner task','bonus')}
    ${s.referrals?bonus('refer','Refer & Earn','1 tPRU box per qualified friend','friend'):''}`;
  }
  function rules(){
@@ -88,10 +88,14 @@ export function createSeason({api,tab,sheet,close,toast,escapeHTML:esc,render,pr
  }
  function partner(){
   const s=state;
-  const blocked=s.review==='pending'?'Under review':s.review==='approved'?'Approved ✓':!s.active?'Submissions unavailable':!s.joined?'Join the challenge first':!s.partner?'Partner signup coming soon':'';
+  const blocked=s.review==='pending'?'Under review':s.review==='approved'?(s.boxes.some(b=>b.kind==='bonus'&&b.amount===null)?'Approved · Claim now':'Claimed ✓'):!s.active?'Submissions unavailable':!s.joined?'Join the challenge first':!s.partner?'Partner signup coming soon':'';
   sheet(`<h2>${esc(s.bonusTitle)}</h2><p>${esc(s.instructions)} Only send the code. Never send identity documents here.</p>
    ${blocked?'<strong>'+blocked+'</strong>':`${s.url?'<a class="secondary" href="'+esc(s.url)+'" target="_blank" rel="noopener noreferrer">Partner signup ↗</a>':''}
    <form id="winter-code"><label>Invite code<input required maxlength="64" minlength="3" autocomplete="off" name="code" placeholder="Enter invite code"></label><button class="primary">Submit for review</button></form><p role="alert" id="winter-error"></p>`}`);
+  if(s.review==='approved'&&s.boxes.some(b=>b.kind==='bonus'&&b.amount===null)){
+   $('#sheet-content').insertAdjacentHTML('beforeend','<button class="primary" id="claim-bonus">Claim mystery box</button>');
+   $('#claim-bonus').onclick=()=>{boxes();$('#sheet-content [data-box="'+s.boxes.find(b=>b.kind==='bonus').id+'"]')?.click();};
+  }
   const f=$('#winter-code');
   if(f)f.onsubmit=e=>{e.preventDefault();guard(f.querySelector('button'),async()=>{
    if(await fetchState('submit',{code:f.elements.code.value}))partner();
@@ -100,8 +104,8 @@ export function createSeason({api,tab,sheet,close,toast,escapeHTML:esc,render,pr
  function social(){
   const t=state.task;
   if(!t)return tab('tasks');
-  if(!profile().completedSocialTaskIds?.includes(t.id))return showSocialTask(t);
-  sheet(`<h2>${esc(t.title)}</h2><p>${esc(t.description)}</p><p>Repeat for today’s challenge only. Completion is self-declared.</p><button id="winter-visit" class="secondary">Open task ↗</button><button id="winter-confirm" class="primary" ${state.visited?'':'disabled'}>I completed it</button><p id="winter-error" role="alert"></p>`);
+  if(t.inviteRequired||!profile().completedSocialTaskIds?.includes(t.id))return showSocialTask(t);
+  sheet(`<h2>${esc(t.title)}</h2><p>${esc(t.description)}</p><p>Repeat this action for today’s streak. No extra tPRU is issued.</p><button id="winter-visit" class="secondary">Open task ↗</button><button id="winter-confirm" class="primary" ${state.visited?'':'disabled'}>Confirm daily action</button><p id="winter-error" role="alert"></p>`);
   $('#winter-visit').onclick=e=>guard(e.target,async()=>{
    const tg=window.Telegram?.WebApp;
    if(t.url.startsWith('https://t.me/')&&tg?.openTelegramLink)tg.openTelegramLink(t.url);

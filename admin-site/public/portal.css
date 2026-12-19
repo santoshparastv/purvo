@@ -98,3 +98,7 @@ label{font-size:14px}.card p{font-size:16px}#partner-auth .primary{width:100%;ma
 #winter-settings .card p{color:#bec2cb;line-height:1.5;font-size:14px}
 #winter-settings button[type=submit]{background:#e0f6be;color:#172014;font-weight:650;padding:14px 22px}
 @media(max-width:700px){#winter-settings .grid{grid-template-columns:minmax(0,1fr)}#winter-settings button[type=submit]{width:100%}}
+.invite-queue .proof-row{display:flex;flex-wrap:wrap;gap:15px;justify-content:space-between;align-items:center;border-top:1px solid #383b42;padding:18px 0;overflow-wrap:anywhere}
+.invite-queue .proof-row code{color:#e0f6be;user-select:all;font-size:16px}
+:root[data-portal=admin] .invite-queue button[value=approved]{background:#dfefc6;color:#172014}
+:root[data-portal=admin] .invite-queue button[value=rejected]{color:#ffbba8}
