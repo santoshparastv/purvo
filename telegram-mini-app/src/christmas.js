@@ -204,6 +204,38 @@ export class Christmas{
    if(done(counts(events),settings.spins))await this.award(uid,'friend','friend:'+id,settings);
   }
  }
+ // Reminder previews must never allocate prizes or change a user's balance.
+ async progressData(settings,uid){
+   const target=uid==null?'IN (SELECT uid FROM winter_members)':'= ?';
+   const args=uid==null?[]:[uid];
+   const [boxes,events,visits]=await Promise.all([
+    this.db.prepare(`SELECT uid,source FROM winter_boxes WHERE kind='cycle' AND uid ${target}`).all(...args),
+    this.db.prepare(`SELECT user_id,type,created_at FROM ${activity} events WHERE user_id ${target} AND created_at>=? AND created_at<?`).all(...args,settings.start,settings.end),
+    this.db.prepare(`SELECT * FROM winter_social WHERE uid ${target} AND task NOT IN (SELECT task_id FROM social_code_tasks)`).all(...args)
+   ]);
+   const awards=Object.groupBy(boxes,b=>b.uid),activityByUser=Object.groupBy(events,e=>e.user_id),social=Object.groupBy(visits,v=>v.uid);
+   return id=>({awarded:awards[id]||[],events:activityByUser[id]||[],visits:social[id]||[]});
+ }
+ async progress(uid,joined,settings,now,snapshot){
+   const {start,end,days}=settings,duration=(end-start)/day;
+   const today=Math.floor((now-start)/day),offset=(start-(settings.anchor??start))/day;
+   const earned=[];
+   const {awarded,events,visits}=(snapshot??await this.progressData(settings,uid))(uid);
+   let first=Math.max(0,Math.floor((joined-start)/day));
+   for(const box of awarded)first=Math.max(first,Number(box.source.split(':').at(-1))-offset+1);
+   const confirmations=visits.filter(v=>v.confirmed).map(v=>({type:'social',created_at:v.confirmed}));
+   const byDay=Object.groupBy([...events,...confirmations],e=>Math.floor((e.created_at-start)/day));
+   let cycles=awarded.length,streak=cycles&&!settings.repeat?days:0;
+   for(let d=first,max=cycleLimit(settings);cycles<max&&d<=Math.min(today,duration-1);d++){
+    if(done(counts(byDay[d]||[]),settings.spins)){
+     if(++streak===days){
+      earned.push('cycle:'+uid+':'+(d+offset));
+      cycles++;if(!settings.repeat)break;streak=0;
+     }
+    }else if(d<today)streak=0;
+   }
+   return {earned,cycles,streak,counts:counts(byDay[today]||[]),visits,maxCycles:cycleLimit(settings)};
+ }
  async run(uid,action='',data={}){
   await this.s.requireOnboarding(uid);
   return this.s.tx(async()=>{
@@ -248,25 +280,11 @@ export class Christmas{
     if(action==='visit')await this.db.prepare('INSERT INTO winter_social(uid,day_id,task) VALUES(?,?,?) ON CONFLICT(uid,day_id) DO UPDATE SET task=excluded.task').run(uid,today+offset,task.id);
     else check((await this.db.prepare('UPDATE winter_social SET confirmed=? WHERE uid=? AND day_id=? AND task=?').run(now,uid,today+offset,task.id)).changes,'Open today’s task first.');
    }
-   const awarded=await this.db.prepare("SELECT source FROM winter_boxes WHERE uid=? AND kind='cycle'").all(uid);
-   let first=Math.max(0,Math.floor((m.joined-start)/day));
-   for(const box of awarded)first=Math.max(first,Number(box.source.split(':').at(-1))-offset+1);
-   const events=await this.db.prepare(`SELECT type,created_at FROM ${activity} events WHERE user_id=? AND created_at>=? AND created_at<?`).all(uid,Math.max(start,start+Math.min(today,first)*day),end);
-   const visits=await this.db.prepare('SELECT * FROM winter_social WHERE uid=? AND task NOT IN (SELECT task_id FROM social_code_tasks)').all(uid);
-   for(const v of visits)if(v.confirmed)events.push({type:'social',created_at:v.confirmed});
-   const byDay=Object.groupBy(events,e=>Math.floor((e.created_at-start)/day));
-   let cycles=awarded.length,streak=cycles&&!settings.repeat?days:0;
-   for(let d=first,max=cycleLimit(settings);cycles<max&&d<=Math.min(today,duration-1);d++){
-    if(done(counts(byDay[d]||[]),settings.spins)){
-     if(++streak===days){
-      await this.award(uid,'cycle','cycle:'+uid+':'+(d+offset),settings);
-      cycles++;if(!settings.repeat)break;streak=0;
-     }
-    }else if(d<today)streak=0;
-   }
+   const {earned,cycles,streak,counts:todayCounts,visits}=await this.progress(uid,m.joined,settings,now);
+   for(const source of earned)await this.award(uid,'cycle',source,settings);
    if(settings.referrals)await this.referrals(uid,m.joined,settings);
    state.boxes=(await this.db.prepare('SELECT * FROM winter_boxes WHERE uid=? ORDER BY created DESC').all(uid)).map(b=>({id:b.id,kind:b.kind,amount:b.opened?price(b.kind,b.amount):null}));
-   return {...state,streak,cycles,counts:counts(byDay[today]||[]),task,visited:visits.some(v=>v.day_id===today+offset&&v.task===task?.id)};
+   return {...state,streak,cycles,counts:todayCounts,task,visited:visits.some(v=>v.day_id===today+offset&&v.task===task?.id)};
   });
  }
 }

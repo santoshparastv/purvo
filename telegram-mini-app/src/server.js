@@ -3,6 +3,7 @@ import {drain,wake} from './telegram-expiry.js';
 import {EarnedTonWithdrawals} from './ton-earnings.js';
 import {TonWithdrawals} from './ton-withdrawals.js';
 import {reminderReport} from './reminder-reports.js';
+import {queueChristmasReminders} from './christmas-reminders.js';
 import {queueChallengeReminders} from './challenge-reminders.js';
 import {operationsReport} from './operations.js';
 import {queueCheckinReminders,verifyReminderCron} from './checkin-reminders.js';
@@ -132,7 +133,7 @@ export async function createApp({
   try{ads=configureRewardedAds(store,adsgramBlockId);}catch(error){await store.close();throw error;}
   const referrals=createReferralService({store,botToken,botUsername,origin,fetcher});
   const deliverNotifications=async()=>{
-    try{await flushNotifications({store,botToken,origin,fetcher});}
+    try{await flushNotifications({store,christmas,botToken,origin,fetcher});}
     catch{console.error('Telegram updates are pending retry.');}
   };
   let wallet;
@@ -172,13 +173,16 @@ export async function createApp({
         verifyReminderCron(req.headers.authorization,cronSecret);
         if(!botToken)throw new HttpError(503,'Telegram delivery is unavailable.');
         if(new URL(req.url,expectedOrigin).searchParams.get('dryRun')==='1'){
+          const {settings}=await christmas.settings();
           const subscribers=await store.db.prepare('SELECT COUNT(*) AS n FROM telegram_subscribers WHERE enabled=1').get();
-          return json(res,200,{ok:true,dryRun:true,schedule:'0 12 * * *',activityProgress:{enabled:true,start:CHALLENGE.start,end:CHALLENGE.end},enabledSubscribers:Number(subscribers.n)});
+          return json(res,200,{ok:true,dryRun:true,schedule:'0 12 * * *',activityProgress:{enabled:christmas.enabled,start:settings.start,end:settings.end},christmas:await queueChristmasReminders(christmas,{dryRun:true}),enabledSubscribers:Number(subscribers.n)});
         }
         const deadline=Date.now()+45000;
-        const progress=await queueChallengeReminders(store);
-        const queued=store.now()>=CHALLENGE.start&&store.now()<CHALLENGE.end?{queued:0}:await queueCheckinReminders(store);
-        await Promise.all(Array.from({length:3},()=>flushNotifications({store,botToken,origin:expectedOrigin,fetcher,limit:1000,deadline,pauseMs:200})));
+        const winter=await queueChristmasReminders(christmas);
+        const progress=winter??await queueChallengeReminders(store);
+        const oldChallengeActive=store.now()>=CHALLENGE.start&&store.now()<CHALLENGE.end;
+        const queued=winter||oldChallengeActive?{queued:0}:await queueCheckinReminders(store);
+        await Promise.all(Array.from({length:3},()=>flushNotifications({store,christmas,botToken,origin:expectedOrigin,fetcher,limit:1000,deadline,pauseMs:200})));
         const pending=await store.db.prepare("SELECT COUNT(*) AS n FROM telegram_outbox WHERE status='pending' AND (event_key LIKE 'checkin-reminder:%' OR event_key LIKE 'activity-progress:%' OR event_key LIKE 'challenge-update:%')").get();
         return json(res,200,{ok:true,...queued,...progress,pending:Number(pending.n)});
       }
@@ -255,7 +259,7 @@ export async function createApp({
           if(path==='/api/portal/ton-withdrawals'&&req.method==='GET')return json(res,200,await withdrawals.report(actor));
           if(path==='/api/portal/ton-withdrawal-review'&&req.method==='POST')return json(res,200,await withdrawals.review(actor,await body(req)));
           if(path==='/api/portal/ton-withdrawal-confirm'&&req.method==='POST')return json(res,200,await withdrawals.confirm(actor,await body(req)));
-          if(path==='/api/portal/reminders'&&req.method==='GET')return json(res,200,await reminderReport(store,actor,url.searchParams));
+          if(path==='/api/portal/reminders'&&req.method==='GET')return json(res,200,await reminderReport(store,actor,url.searchParams,christmas));
           if(path==='/api/portal/operations'&&req.method==='GET')return json(res,200,await operationsReport(store,actor));
           if(path==='/api/portal/challenge-member'&&req.method==='GET'){
             if(actor.role!=='admin')throw new HttpError(403,'Admin access required.');

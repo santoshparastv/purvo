@@ -56,3 +56,66 @@ for(const pg of [false,true])test(`admin reminder reports isolate reminder deliv
  const failed=await reminderReport(s,{role:'admin'},new URLSearchParams({status:'failed'}));assert.equal(failed.total,1);assert.match(failed.entries[0].note,/not recorded/);
  assert.equal((await reminderReport(s,{role:'admin'},new URLSearchParams({type:'checkin'}))).total,0);
 });
+
+import {Christmas,start as winterStart,end as winterEnd} from '../src/christmas.js';
+import {christmasMessage,queueChristmasReminders} from '../src/christmas-reminders.js';
+
+for(const pg of [false,true])test('Christmas schedule respects preferences, refreshes progress, links correctly and expires '+(pg?'PG':'SQLite'),async t=>{
+ let now=winterStart-2*DAY;
+ const pool=pg?await embeddedPool():null;
+ const s=await Store.open(pg?'postgresql://fixture':':memory:',()=>now,pool?{pool}:{});
+ t.after(async()=>{await s.close();await pool?.destroy();});
+ const campaign=new Christmas(s,{preview:true});await campaign.initialize();
+ const ids=[];
+ for(let i=0;i<5;i++){
+  const id=String(45100+i);
+  const user=await s.telegram({id,firstName:'Friend',replayKey:id,startParam:''});
+  const uid=await s.authenticate(user.token);await complete(s,uid);
+  await setSubscription(s,id,i!==3);ids.push(uid);
+ }
+ assert.equal(await queueChristmasReminders(campaign),null);
+ now=winterStart+DAY/2;
+ for(const uid of ids.slice(1,4))await campaign.run(uid,'join');
+ await s.daily(ids[4]);
+ assert.equal((await queueChristmasReminders(campaign,{dryRun:true})).eligible,3);
+ const runs=await Promise.all([queueChristmasReminders(campaign),queueChristmasReminders(campaign)]);
+ assert.equal(runs.reduce((n,r)=>n+r.challengeQueued,0),3);
+ for(const uid of ids.slice(1,3)){
+  await s.daily(uid);
+  const n=uid===ids[1]?3:5;
+  for(let i=0;i<n;i++)await s.grant(uid,'spin:'+uid+i,'spin',1);
+ }
+ await s.grant(ids[2],'social:fixture','social',1);
+ const sent=[];
+ const deliver=()=>flushNotifications({store:s,christmas:campaign,botToken:'test',origin:'https://example.org',limit:12,fetcher:async(url,options)=>{
+  sent.push(JSON.parse(options.body));return {json:async()=>({ok:true})};
+ }});
+ await deliver();
+ assert.equal(sent.length,2);
+ const invitation=sent.find(p=>p.chat_id===45100),progress=sent.find(p=>p.chat_id===45101);
+ assert.match(invitation.text,/7 consecutive UTC days/);assert.match(invitation.text,/31 Dec at 23:59 UTC/);
+ assert.match(invitation.text,/up to 5 TON/);assert.doesNotMatch(invitation.text,/10 TON|1,000|100 TON/);
+ assert.equal(invitation.reply_markup.inline_keyboard[0][0].web_app.url,'https://example.org/#christmas');
+ assert.match(progress.text,/2 more spins/);assert.doesNotMatch(progress.text,/check-in/);
+ assert.match(progress.text,/1 social task/);
+ assert.equal((await queueChristmasReminders(campaign)).challengeQueued,0);
+ now+=DAY;await queueChristmasReminders(campaign);
+ now=winterEnd;await deliver();assert.equal(sent.length,2);
+ assert.equal(await queueChristmasReminders(campaign),null);
+ assert.equal((await s.db.prepare('SELECT COUNT(*) AS n FROM winter_boxes').get()).n,0);
+});
+
+test('Christmas messages use current UTC eligibility, proof status and optional partner settings',()=>{
+ const s={start:winterStart,end:winterEnd,days:7,spins:5,title:'Winter',registration:true,odds:{cycle:[[3,100]],bonus:[[8,100]]}};
+ const p={joined:winterStart,boxes:0};
+ const progress={earned:[],counts:{daily:1,spin:5,social:0},cycles:0,maxCycles:1,streak:6};
+ const send=(person,now=winterEnd-DAY/2)=>christmasMessage(s,person,progress,now,false);
+ assert.equal(send({}),null);assert.equal(send({...p,joined:null},winterEnd-6*DAY),null);
+ assert.match(send({partner:true},winterEnd-7*DAY).text,/8 TON/);
+ assert.match(send({...p,proof:'pending'}).text,/under review/);
+ assert.equal(send({...p,proof:'approved'}).route,'tasks');
+ assert.match(send({...p,boxes:2}).text,/2 Mystery Boxes/);
+ assert.match(send({...p,zulti:true}).text,/invite code/);
+ assert.match(send(p).text,/up to 3 TON/);
+ assert.equal(send({...p,joined:null},winterStart).text.includes('8 TON'),false);
+});

@@ -1,3 +1,4 @@
+import {refreshChristmasReminder} from './christmas-reminders.js';
 import {rememberSent} from './telegram-expiry.js';
 import {isChallengeReminder,challengeReminder} from './challenge-reminders.js';
 import {notificationName} from './notification-name.js';
@@ -64,7 +65,7 @@ export async function enqueueNotification(store,uid,eventKey,text){
   if(!subscriber?.enabled||await store.db.prepare('SELECT 1 FROM telegram_delivery_state WHERE telegram_id=? AND blocked=1').get(user.telegram_id))return;
   await store.db.prepare('INSERT OR IGNORE INTO telegram_outbox(event_key,telegram_id,body,retry_at,created_at) VALUES(?,?,?,?,?)').run(eventKey,user.telegram_id,text,store.now(),store.now());
 }
-export async function flushNotifications({store,botToken,origin,fetcher=fetch,limit=2,deadline=Infinity,pauseMs=0}){
+export async function flushNotifications({store,christmas,botToken,origin,fetcher=fetch,limit=2,deadline=Infinity,pauseMs=0}){
   if(!botToken)return;
   for(let i=0;i<limit&&Date.now()<deadline;i++){
     const now=store.now(),owner=randomUUID();
@@ -86,13 +87,19 @@ export async function flushNotifications({store,botToken,origin,fetcher=fetch,li
       item.body=item.body.replace(/^.*? invited you back to PRUVO\./,()=>`${name} invited you back to PRUVO.`);
     }
     let challengeMessage;
-    if(isChallengeReminder(item)){challengeMessage=item.event_key.startsWith('challenge-update:'+new Date(store.now()).toISOString().slice(0,10)+':')?await challengeReminder(store,item.telegram_id):null;item.body=challengeMessage?.text;}
+    if(isChallengeReminder(item)){
+      const day=new Date(store.now()).toISOString().slice(0,10);
+      if(item.event_key.startsWith('challenge-update:'+day+':')){
+        challengeMessage=item.event_key.includes(':winter:')?await refreshChristmasReminder(christmas,item):await challengeReminder(store,item.telegram_id);
+      }
+      item.body=challengeMessage?.text;
+    }
     if(isProgressReminder(item))item.body=await refreshProgressReminder(store,item);
     if(!item.body||!await reminderStillNeeded(store,item)){
       await store.db.prepare("UPDATE telegram_outbox SET status='cancelled' WHERE event_key=? AND owner=?").run(item.event_key,owner);continue;
     }
     if(pauseMs)await new Promise(resolve=>setTimeout(resolve,pauseMs));
-    const payload={chat_id:Number(item.telegram_id),text:item.body,reply_markup:{inline_keyboard:[[{text:challengeMessage?challengeMessage.button:isProgressReminder(item)?'Continue my progress →':'Open PRUVO',web_app:{url:challengeMessage?origin+'/#challenge':isProgressReminder(item)?origin+'/#tasks':origin}}]]}};
+    const payload={chat_id:Number(item.telegram_id),text:item.body,reply_markup:{inline_keyboard:[[{text:challengeMessage?challengeMessage.button:isProgressReminder(item)?'Continue my progress →':'Open PRUVO',web_app:{url:challengeMessage?origin+'/#'+(challengeMessage.route||'challenge'):isProgressReminder(item)?origin+'/#tasks':origin}}]]}};
     if(item.topic_id)payload.message_thread_id=item.topic_id;
     let result;
     try{const r=await fetcher(`https://api.telegram.org/bot${botToken}/sendMessage`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(2500)});result=await r.json();}
