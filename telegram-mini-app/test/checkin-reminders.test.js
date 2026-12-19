@@ -77,9 +77,12 @@ for(const pg of [false,true])test('Christmas schedule respects preferences, refr
  now=winterStart+DAY/2;
  for(const uid of ids.slice(1,4))await campaign.run(uid,'join');
  await s.daily(ids[4]);
- assert.equal((await queueChristmasReminders(campaign,{dryRun:true})).eligible,3);
+ await setSubscription(s,'45106',true);
+ await setSubscription(s,'45107',true);
+ await s.db.prepare("INSERT INTO telegram_delivery_state VALUES(?,1,'blocked',?)").run('45107',now);
+ assert.equal((await queueChristmasReminders(campaign,{dryRun:true})).eligible,5);
  const runs=await Promise.all([queueChristmasReminders(campaign),queueChristmasReminders(campaign)]);
- assert.equal(runs.reduce((n,r)=>n+r.challengeQueued,0),3);
+ assert.equal(runs.reduce((n,r)=>n+r.challengeQueued,0),5);
  for(const uid of ids.slice(1,3)){
   await s.daily(uid);
   const n=uid===ids[1]?3:5;
@@ -91,7 +94,10 @@ for(const pg of [false,true])test('Christmas schedule respects preferences, refr
   sent.push(JSON.parse(options.body));return {json:async()=>({ok:true})};
  }});
  await deliver();
- assert.equal(sent.length,2);
+ assert.equal(sent.length,5);
+ assert.match(sent.find(p=>p.chat_id===45102).text,/tasks are complete/);
+ assert.match(sent.find(p=>p.chat_id===45106).text,/Complete your profile/);
+ assert(!sent.some(p=>[45103,45107].includes(p.chat_id)));
  const invitation=sent.find(p=>p.chat_id===45100),progress=sent.find(p=>p.chat_id===45101);
  assert.match(invitation.text,/7 consecutive UTC days/);assert.match(invitation.text,/31 Dec at 23:59 UTC/);
  assert.match(invitation.text,/up to 5 TON/);assert.doesNotMatch(invitation.text,/10 TON|1,000|100 TON/);
@@ -100,7 +106,7 @@ for(const pg of [false,true])test('Christmas schedule respects preferences, refr
  assert.match(progress.text,/1 social task/);
  assert.equal((await queueChristmasReminders(campaign)).challengeQueued,0);
  now+=DAY;await queueChristmasReminders(campaign);
- now=winterEnd;await deliver();assert.equal(sent.length,2);
+ now=winterEnd;await deliver();assert.equal(sent.length,5);
  assert.equal(await queueChristmasReminders(campaign),null);
  assert.equal((await s.db.prepare('SELECT COUNT(*) AS n FROM winter_boxes').get()).n,0);
 });

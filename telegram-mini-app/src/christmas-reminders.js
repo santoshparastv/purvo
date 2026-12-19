@@ -19,7 +19,7 @@ export function christmasMessage(s,person,progress,now,full){
  if(person.joined==null){
   if(!s.registration||full||left<s.days)return null;
   const last=left===s.days?'Last chance to start your streak today!':'Your first day starts with a check-in!';
-  return make(`🎁 ${last}\n\nJoin and complete these steps for ${s.days} consecutive UTC days to unlock a Mystery Box worth up to ${prize} TON.\n\n☀️ Check in daily\n🎡 Complete ${plural(s.spins,'spin')} each day\n✅ Finish 1 social task each day${referral}${bonus}${verification}\n\n📅 Ends ${deadline}.`,'Join the challenge 🎄');
+  return make(`🎁 ${last}\n\n${person.completed_at?'Join':'Complete your profile, then join'} and complete these steps for ${s.days} consecutive UTC days to unlock a Mystery Box worth up to ${prize} TON.\n\n☀️ Check in daily\n🎡 Complete ${plural(s.spins,'spin')} each day\n✅ Finish 1 social task each day${referral}${bonus}${verification}\n\n📅 Ends ${deadline}.`,'Join the challenge 🎄');
  }
  const {counts,cycles,streak,earned,maxCycles}=progress;
  const boxes=Number(person.boxes)+earned.length;
@@ -40,19 +40,21 @@ export function christmasMessage(s,person,progress,now,full){
  }
  if(pending&&possible&&!counts.social)actions.push('⏳ Your invite code is under review. Claim after approval for credit on the day you submitted it.');
  if(person.review==='rejected'&&person.partner)actions.push('🔄 Check your partner invite code and resubmit it in the bonus task.');
- if(!actions.length)return null;
+ if(!actions.length){
+  if(!incomplete)return make('✅ Today’s tasks are complete!'+(left>1&&cycles<maxCycles?' Come back after 00:00 UTC to keep your streak going.':' Check My Boxes for your rewards.')+'\n\n📅 Ends '+deadline+'.','View my progress →');
+  return null;
+ }
  const intro=possible?`🔥 ${streak?streak+'/'+s.days+' days complete. Keep your streak going!':'Start your '+s.days+'-day streak today!'} Unlock a Mystery Box worth up to ${prize} TON.\n\n`:'';
  const timing=possible&&left>1?'Daily reset at 00:00 UTC. ':'';
  return make(intro+actions.join('\n')+'\n\n'+timing+'📅 Ends '+deadline+'.',
   boxes?'View my boxes 🎁':approved?'Open Social Tasks →':'View my challenge →',!boxes&&approved?'tasks':'christmas');
 }
 
-// Retain the regular 24-hour check-in audience for invitations. Enrolled
-// participants can also need a spin or proof reminder after checking in.
+// Include subscribers who have not opened the Mini App or already checked in.
 async function audience(campaign,now,telegramId){
  const today=Math.floor(now/DAY)*DAY;
- const filter=telegramId==null?'':' AND u.telegram_id=?';
- const people=await campaign.db.prepare(`SELECT u.id,u.telegram_id,m.joined,m.review,
+ const filter=telegramId==null?'':' AND s.telegram_id=?';
+ const people=await campaign.db.prepare(`SELECT u.id,s.telegram_id,a.completed_at,m.joined,m.review,
    (SELECT COUNT(*) FROM winter_members) AS members,
    (SELECT COUNT(*) FROM winter_boxes b WHERE b.uid=u.id AND b.opened IS NULL) AS boxes,
    EXISTS(SELECT 1 FROM social_task_catalog t JOIN social_code_tasks g ON t.id=g.task_id WHERE t.active=1 AND LOWER(t.url) LIKE 'https://%zulti.com%') AS zulti,
@@ -61,12 +63,11 @@ async function audience(campaign,now,telegramId){
    (SELECT p.status FROM social_proofs p JOIN social_task_catalog t ON t.id=p.task_id AND t.active=1
     WHERE p.user_id=u.id AND (p.status='approved' OR (p.status IN ('pending','rejected') AND p.submitted_at>=?))
     ORDER BY CASE WHEN p.status='approved' THEN 0 ELSE 1 END,p.submitted_at DESC LIMIT 1) AS proof
-   FROM users u JOIN accounts a ON a.user_id=u.id JOIN telegram_subscribers s ON s.telegram_id=u.telegram_id
+   FROM telegram_subscribers s LEFT JOIN users u ON s.telegram_id=u.telegram_id AND u.kind='telegram' LEFT JOIN accounts a ON a.user_id=u.id
    LEFT JOIN winter_members m ON m.uid=u.id
-   WHERE u.kind='telegram' AND a.completed_at IS NOT NULL AND s.enabled=1
-   AND NOT EXISTS(SELECT 1 FROM telegram_delivery_state d WHERE d.telegram_id=u.telegram_id AND d.blocked=1)
-   AND (m.uid IS NOT NULL OR COALESCE((SELECT MAX(created_at) FROM ledger WHERE user_id=u.id AND type='daily'),a.completed_at)<=?)
-   ${filter}`).all(today,today,now-DAY,...(telegramId==null?[]:[telegramId]));
+   WHERE s.enabled=1
+   AND NOT EXISTS(SELECT 1 FROM telegram_delivery_state d WHERE d.telegram_id=s.telegram_id AND d.blocked=1)
+   ${filter}`).all(today,today,...(telegramId==null?[]:[telegramId]));
  return people;
 }
 
@@ -86,7 +87,7 @@ export async function refreshChristmasReminder(campaign,item){
  return compose(campaign,settings,person,now);
 }
 
-export async function queueChristmasReminders(campaign,{dryRun=false}={}){
+export async function christmasAudience(campaign){
  const now=campaign.s.now(),day=reminderDay(now);
  const {settings}=await campaign.settings();
  if(!active(campaign,settings,now))return null;
@@ -95,8 +96,16 @@ export async function queueChristmasReminders(campaign,{dryRun=false}={}){
  const snapshot=people.some(p=>p.joined!=null)?await campaign.progressData(settings):null;
  for(const p of people){
   const message=await compose(campaign,settings,p,now,snapshot);
-  if(message)rows.push([prefix(now)+p.telegram_id,p.telegram_id,message.text,now,now]);
+  if(message)rows.push({key:prefix(now)+p.telegram_id,telegramId:p.telegram_id,message});
  }
+ return {day,now,rows};
+}
+
+export async function queueChristmasReminders(campaign,{dryRun=false}={}){
+ const audience=await christmasAudience(campaign);
+ if(!audience)return null;
+ const {day,now}=audience;
+ const rows=audience.rows.map(r=>[r.key,r.telegramId,r.message.text,now,now]);
  return campaign.s.tx(async()=>{
   const existing=await campaign.db.prepare(`SELECT telegram_id FROM telegram_outbox WHERE
    (event_key LIKE ? OR event_key LIKE ? OR event_key LIKE ?) AND status IN ('sent','pending')`).all(
